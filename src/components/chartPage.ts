@@ -40,8 +40,12 @@ export function renderChartRowsHtml(cState: ChartViewState, lang: Lang): string 
   return verbsList
     .map((v) => {
       const meaning = lang === 'ja' ? v.meaningJa : v.meaningZh;
+      const unavailable = new Set(v.unavailableForms ?? []);
       const cells = CHEAT_COLUMNS.map((c) => {
         const form = v.forms[c.key];
+        if (unavailable.has(c.key) || form.text === '—') {
+          return `<td class="jp"><span class="chart-na" title="${lang === 'ja' ? '現代語では通常使いません' : '现代日语中通常无此变形'}">—</span></td>`;
+        }
         return `<td class="jp"><button class="cheat-cell-btn" type="button" data-speak-text="${escapeHtml(form.reading)}" title="${escapeHtml(form.reading)}">${escapeHtml(form.text)}</button></td>`;
       }).join('');
       return `
@@ -61,6 +65,7 @@ export function renderChartRowsHtml(cState: ChartViewState, lang: Lang): string 
 
 export function renderChartPageHtml(cState: ChartViewState, lang: Lang): string {
   const t = UI_STRINGS[lang];
+  const totalCount = Object.keys(VERBS).length;
   const headCells = CHEAT_COLUMNS.map(
     (c) =>
       `<th><button class="cheat-jump" type="button" data-jump-slug="${c.slug}" title="${escapeHtml(t.chartJumpTitle)}">${escapeHtml(c.label[lang])}</button></th>`
@@ -75,7 +80,7 @@ export function renderChartPageHtml(cState: ChartViewState, lang: Lang): string 
         </div>
         <div class="subpage-toolbar__controls chart-controls">
           <div class="seg-group" role="group">
-            <button class="seg-btn ${cState.filter === 'all' ? 'is-active' : ''}" type="button" data-chart-filter="all">${escapeHtml(t.chartFilterAll)}</button>
+            <button class="seg-btn ${cState.filter === 'all' ? 'is-active' : ''}" type="button" data-chart-filter="all">${escapeHtml(t.chartFilterAll(totalCount))}</button>
             <button class="seg-btn ${cState.filter === 'godan' ? 'is-active' : ''}" type="button" data-chart-filter="godan">${escapeHtml(t.chartFilterGodan)}</button>
             <button class="seg-btn ${cState.filter === 'ichidan' ? 'is-active' : ''}" type="button" data-chart-filter="ichidan">${escapeHtml(t.chartFilterIchidan)}</button>
             <button class="seg-btn ${cState.filter === 'irregular' ? 'is-active' : ''}" type="button" data-chart-filter="irregular">${escapeHtml(t.chartFilterIrregular)}</button>

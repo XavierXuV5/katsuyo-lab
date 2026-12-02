@@ -1,18 +1,35 @@
 /* ==========================================================================
    Isometric & Morpheme SVG Stage Animations
    ========================================================================== */
-.iso-base {
-  transition: transform 0.45s var(--ease-out), opacity 0.35s ease;
+.iso-base polygon {
+  transition: fill 0.28s ease, stroke 0.28s ease;
+}
+
+.iso-actor,
+.iso-puck {
+  will-change: transform, opacity;
 }
 
 .iso-block {
-  transition: transform 0.48s var(--ease-spring), opacity 0.32s ease;
   transform-box: fill-box;
   transform-origin: center bottom;
 }
 
 .iso-block.is-entering {
-  animation: blockDropIn 0.46s var(--ease-spring) both;
+  animation: blockDropIn 0.44s var(--ease-spring) both;
+}
+
+.iso-card {
+  transition: transform 0.4s var(--ease-spring), opacity 0.28s ease;
+}
+
+.iso-card.is-entering {
+  animation: cardFloatIn 0.42s var(--ease-spring) both;
+}
+
+.iso-card rect,
+.iso-card text {
+  transition: fill 0.24s ease, stroke 0.24s ease;
 }
 
 @keyframes blockDropIn {
@@ -26,54 +43,31 @@
   }
 }
 
-.iso-puck {
-  transition: transform 0.44s var(--ease-spring), opacity 0.3s ease;
-}
-
-.iso-pad {
-  transition: transform 0.3s var(--ease-out), opacity 0.3s ease;
-}
-
-.iso-arrow {
-  stroke-dasharray: 280;
-  stroke-dashoffset: 0;
-  animation: drawArrow 0.55s var(--ease-out) both;
-}
-
-@keyframes drawArrow {
-  from {
-    stroke-dashoffset: 280;
-    opacity: 0.2;
+@keyframes cardFloatIn {
+  0% {
+    opacity: 0;
+    transform: translateY(16px) scale(0.96);
   }
-  to {
-    stroke-dashoffset: 0;
+  100% {
     opacity: 1;
   }
 }
 
-.iso-pulse {
-  animation: softPulse 2.2s ease-in-out infinite;
-  transform-box: fill-box;
-  transform-origin: center;
-}
-
-@keyframes softPulse {
-  0%, 100% {
-    opacity: 0.72;
-  }
-  50% {
-    opacity: 1;
-  }
+.iso-pad polygon,
+.iso-pad text {
+  transition: fill 0.28s ease, stroke 0.28s ease, opacity 0.2s ease;
 }
 
 .iso-label-tag {
   animation: tagPop 0.34s var(--ease-spring) both;
+  transform-box: fill-box;
+  transform-origin: center;
 }
 
 @keyframes tagPop {
   from {
     opacity: 0;
-    transform: translateY(8px) scale(0.92);
+    transform: translateY(8px) scale(0.9);
   }
   to {
     opacity: 1;
@@ -103,4 +97,19 @@
   fill: #ffffff;
   text-anchor: middle;
   dominant-baseline: central;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .iso-block.is-entering,
+  .iso-card.is-entering,
+  .iso-label-tag {
+    animation: none !important;
+  }
+
+  .iso-card,
+  .iso-pad polygon,
+  .iso-pad text,
+  .iso-base polygon {
+    transition: none !important;
+  }
 }

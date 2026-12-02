@@ -25,25 +25,40 @@ const REQUIRED_FORMS: ConjugationKey[] = [
   'causativePassive',
 ];
 
-describe('Verb dataset integrity', () => {
-  test('every verb has all 14 non-empty conjugation forms with readings', () => {
+describe('Verb dataset integrity & accuracy', () => {
+  test('every verb has all 14 conjugation keys with valid text/readings or declared unavailableForms', () => {
     const entries = Object.values(VERBS);
-    expect(entries.length).toBeGreaterThanOrEqual(14);
+    expect(entries.length).toBe(18);
     for (const verb of entries) {
+      const unavailable = new Set(verb.unavailableForms ?? []);
       for (const key of REQUIRED_FORMS) {
         const form = verb.forms[key];
         expect(form).toBeDefined();
         expect(form.text.length).toBeGreaterThan(0);
         expect(form.reading.length).toBeGreaterThan(0);
+        if (!unavailable.has(key)) {
+          expect(form.text).not.toBe('—');
+        }
       }
     }
+  });
+
+  test('critical irregular and exception forms are strictly accurate', () => {
+    expect(VERBS.aru.forms.nai.text).toBe('ない');
+    expect(VERBS.aru.forms.nakatta.text).toBe('なかった');
+    expect(VERBS.shiru.forms.masu.text).toBe('知ります');
+    expect(VERBS.shiru.forms.te.text).toBe('知って');
+    expect(VERBS.irassharu.forms.masu.text).toBe('いらっしゃいます');
+    expect(VERBS.irassharu.forms.imperative.text).toBe('いらっしゃい');
+    expect(VERBS.benkyou.forms.potential.text).toBe('勉強できる');
+    expect(VERBS.hanasu.forms.causativePassive.text).toBe('話させられる');
   });
 });
 
 describe('Curriculum step builders', () => {
-  test('all chapters and lessons resolve valid verbs and build steps cleanly', () => {
-    expect(CHAPTERS.length).toBe(5);
-    expect(ALL_LESSONS.length).toBe(15);
+  test('all 6 progressive chapters and 21 lessons resolve valid verbs and build steps cleanly', () => {
+    expect(CHAPTERS.length).toBe(6);
+    expect(ALL_LESSONS.length).toBe(21);
 
     for (const lesson of ALL_LESSONS) {
       expect(lesson.verbIds.length).toBeGreaterThan(0);
@@ -63,12 +78,30 @@ describe('Curriculum step builders', () => {
           expect(stage.badge.length).toBeGreaterThan(0);
           expect(stage.badge).not.toContain('undefined');
           expect(formula.length).toBeGreaterThan(0);
+          for (const line of formula) {
+            const lineText = line.tokens.map((t) => t.text).join('');
+            expect(lineText).not.toContain('undefined');
+          }
           expect(breakdown.length).toBeGreaterThan(0);
           for (const row of breakdown) {
             expect(row.value).not.toContain('undefined');
           }
         }
       }
+    }
+  });
+
+  test('aru nai lesson never generates fake あらない stage or formula', () => {
+    const { lesson } = findLesson('nai');
+    const aru = getVerb('aru');
+    for (const step of lesson.steps) {
+      const stage = step.buildStage(aru);
+      const formulaText = step
+        .buildFormula(aru)
+        .map((l) => l.tokens.map((t) => t.text).join(''))
+        .join('\n');
+      expect(stage.badge).not.toContain('あ + ら');
+      expect(formulaText).toContain('ない');
     }
   });
 
@@ -80,13 +113,15 @@ describe('Curriculum step builders', () => {
   });
 });
 
-describe('Practice & HTML helpers', () => {
-  test('createPracticeQuestion returns 4 unique options including the answer', () => {
-    for (let i = 0; i < 30; i++) {
+describe('Practice, Chart, Challenge & HTML helpers', () => {
+  test('createPracticeQuestion returns 4 unique valid options without unavailable forms', () => {
+    for (let i = 0; i < 120; i++) {
       const q = createPracticeQuestion(i % 2 === 0 ? 'zh' : 'ja');
       expect(q.options.length).toBe(4);
       expect(new Set(q.options).size).toBe(4);
       expect(q.options).toContain(q.answerText);
+      expect(q.answerText).not.toBe('—');
+      expect(q.options).not.toContain('—');
     }
   });
 
@@ -133,10 +168,11 @@ describe('Practice & HTML helpers', () => {
     expect(html).toContain(escapeHtml(q.verb.kanji));
   });
 
-  test('renderChartPageHtml and filter rows work for godan/search', () => {
+  test('renderChartPageHtml and filter rows render unavailable forms as non-clickable', () => {
     const pageHtml = renderChartPageHtml({ filter: 'all', query: '' }, 'zh');
     expect(pageHtml).toContain('chart-page');
-    expect(pageHtml).toContain('書く');
+    expect(pageHtml).toContain('全部 (18)');
+    expect(pageHtml).toContain('chart-na');
 
     const filtered = renderChartRowsHtml({ filter: 'irregular', query: 'する' }, 'ja');
     expect(filtered).toContain('する');

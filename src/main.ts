@@ -190,6 +190,7 @@ const ICONS = {
   bulb: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M9 18h6"/><path d="M10 22h4"/><path d="M15.09 14c.18-.98.65-1.74 1.41-2.5A4.65 4.65 0 0 0 18 8 6 6 0 0 0 6 8c0 1 .23 2.23 1.5 3.5A4.61 4.61 0 0 1 8.91 14"/></svg>`,
   formula: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><circle cx="3.5" cy="6" r="1"/><circle cx="3.5" cy="12" r="1"/><circle cx="3.5" cy="18" r="1"/></svg>`,
   speaker: `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>`,
+  replay: `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>`,
   close: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>`,
 };
 
@@ -445,7 +446,10 @@ function mountShell(): void {
           <section class="panel system-view">
             ${buildStageGridMarkup()}
             <div class="stage-bar">
-              <div class="stage-badge"><span class="stage-badge__dot"></span><span id="stageBadgeText"></span></div>
+              <div class="stage-bar__left">
+                <div class="stage-badge"><span class="stage-badge__dot"></span><span id="stageBadgeText"></span></div>
+                <button class="stage-replay-btn" type="button" id="stageReplayBtn" title="${escapeHtml(t.replayBtn)}">${ICONS.replay}<span data-i18n="replayBtn">${escapeHtml(t.replayBtn)}</span></button>
+              </div>
               <div class="verb-pills" id="verbPills"></div>
             </div>
             <div class="stage-svg-wrap">
@@ -535,7 +539,7 @@ function renderSidebar(): void {
       .map((l) => {
         const isActive = l.slug === state.lessonSlug;
         const isDone = state.completedSlugs.has(l.slug);
-        return `<button class="lesson-link ${isActive ? 'is-active' : ''} ${isDone ? 'is-done' : ''}" type="button" data-lesson-slug="${l.slug}">
+        return `<button class="lesson-link ${isActive ? 'is-active' : ''} ${isDone ? 'is-done' : ''}" type="button" data-lesson-slug="${l.slug}" title="${escapeHtml(l.title)}">
           <span class="lesson-link__icon">${isDone ? ICONS.checkCircle : ICONS.doc}</span>
           <span class="lesson-link__label">${escapeHtml(l.title)}</span>
         </button>`;
@@ -543,7 +547,7 @@ function renderSidebar(): void {
       .join('');
 
     return `<div class="chapter-group ${isOpen ? 'is-open' : ''}" data-chapter-id="${ch.id}">
-      <button class="chapter-btn" type="button" data-toggle-chapter="${ch.id}">
+      <button class="chapter-btn" type="button" data-toggle-chapter="${ch.id}" title="${escapeHtml(ch.number)}. ${escapeHtml(ch.title)}">
         <span class="chapter-btn__chev">${ICONS.chevRight}</span>
         <span class="chapter-btn__title">${escapeHtml(ch.number)}. ${escapeHtml(ch.title)}</span>
         <span class="chapter-btn__ratio">${doneCount}/${ch.lessons.length}</span>
@@ -617,18 +621,23 @@ function renderLessonHeaderAndVerbs(): void {
     .join('');
 }
 
+let lastFormulaSig = '';
+let lastBreakdownContext = '';
+let lastBreakdownValues = new Map<string, string>();
+
 function renderLessonContent(): void {
   const t = UI_STRINGS[state.lang];
   const { lesson } = findLesson(state.lessonSlug);
   const step = lesson.steps[state.stepIndex];
   const verb = getVerb(state.verbId);
   const totalSteps = lesson.steps.length;
+  const stageContextKey = `${lesson.slug}:${verb.id}`;
 
-  // 1. Visual Stage SVG
+  // 1. Visual Stage SVG (persistent keyed tweening)
   const stageState = step.buildStage(verb);
   document.getElementById('stageBadgeText')!.textContent = stageState.badge;
   const stageSvg = document.getElementById('stageSvg') as unknown as SVGSVGElement;
-  renderStageSvg(stageSvg, stageState);
+  renderStageSvg(stageSvg, stageState, { animate: true, contextKey: stageContextKey });
 
   // 2. Bottom Step Rail
   document.getElementById('stepsCounter')!.textContent = t.stepCounter(state.stepIndex + 1, totalSteps);
@@ -690,23 +699,38 @@ function renderLessonContent(): void {
     }
   }
 
-  // 4. Formula Code Card
+  // 4. Formula Code Card (preserve DOM when lines unchanged so active highlight glides smoothly)
   const formulaLines = step.buildFormula(verb);
-  document.getElementById('formulaCode')!.innerHTML = renderFormulaHtml(formulaLines, step.activeLines);
+  const formulaSig = formulaLines.map((l) => l.tokens.map((tok) => tok.text).join('')).join('\n');
+  const formulaCodeEl = document.getElementById('formulaCode')!;
+  const existingLines = formulaCodeEl.querySelectorAll<HTMLElement>('.code__line');
+  if (formulaSig === lastFormulaSig && existingLines.length === formulaLines.length) {
+    existingLines.forEach((lineEl, idx) => {
+      lineEl.classList.toggle('is-active', step.activeLines.includes(idx + 1));
+    });
+  } else {
+    lastFormulaSig = formulaSig;
+    formulaCodeEl.innerHTML = renderFormulaHtml(formulaLines, step.activeLines);
+  }
 
-  // 5. Breakdown Card
+  // 5. Breakdown Card (animate only newly added or changed values)
   const rows = step.buildBreakdown(verb);
+  const sameContext = lastBreakdownContext === stageContextKey;
   document.getElementById('breakdownRows')!.innerHTML = rows
-    .map(
-      (r) => `<div class="mem-row ${r.highlight ? 'is-here' : ''}">
+    .map((r) => {
+      const prevVal = sameContext ? lastBreakdownValues.get(r.key) : undefined;
+      const isChanged = sameContext && prevVal !== r.value;
+      return `<div class="mem-row ${r.highlight ? 'is-here' : ''} ${isChanged ? 'is-changed' : ''}">
         <div class="mem-row__left">
           <span class="mem-row__key">${escapeHtml(r.key)}</span>
           ${r.sub ? `<span class="mem-row__sub">${escapeHtml(r.sub)}</span>` : ''}
         </div>
         <span class="mem-row__val">${escapeHtml(r.value)}</span>
-      </div>`
-    )
+      </div>`;
+    })
     .join('');
+  lastBreakdownContext = stageContextKey;
+  lastBreakdownValues = new Map(rows.map((r) => [r.key, r.value]));
 
   syncSidebarState();
 }
@@ -1002,13 +1026,24 @@ function bindEvents(): void {
     syncSidebarState();
   });
 
-  // Example verb switcher on stage
+  // Example verb switcher & replay animation on stage
   document.getElementById('verbPills')!.addEventListener('click', (e) => {
     const btn = (e.target as HTMLElement).closest<HTMLElement>('[data-verb-id]');
     if (!btn) return;
     state.verbId = btn.dataset.verbId!;
     renderLessonHeaderAndVerbs();
     renderLessonContent();
+  });
+  document.getElementById('stageReplayBtn')!.addEventListener('click', () => {
+    const { lesson } = findLesson(state.lessonSlug);
+    const step = lesson.steps[state.stepIndex];
+    const verb = getVerb(state.verbId);
+    const stageSvg = document.getElementById('stageSvg') as unknown as SVGSVGElement;
+    renderStageSvg(stageSvg, step.buildStage(verb), {
+      animate: true,
+      replay: true,
+      contextKey: `${lesson.slug}:${verb.id}`,
+    });
   });
 
   // Step rail & story nav buttons

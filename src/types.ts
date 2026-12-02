@@ -30,6 +30,8 @@ export interface VerbEntry {
   stemReading: string;
   ending: string; // e.g. 'く', 'る', 'する'
   vowelColumn?: 'a' | 'i' | 'u' | 'e' | 'o';
+  /** Conjugation keys that are not used in modern Japanese (e.g. ある passive/potential) */
+  unavailableForms?: ConjugationKey[];
   forms: Record<ConjugationKey, { text: string; reading: string }>;
 }
 
@@ -38,6 +40,8 @@ export type VowelColIndex = 0 | 1 | 2 | 3 | 4; // 0:あ 1:い 2:う 3:え 4:お
 export type StageMode = 'strip' | 'gojuon' | 'classify' | 'matrix';
 
 export interface StageSlot {
+  /** Stable actor id across steps so blocks smoothly slide/morph instead of re-dropping */
+  id?: string;
   label: string;
   sub?: string;
   value?: string;

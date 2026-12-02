@@ -164,12 +164,14 @@ function buildPlausibleDistractors(verb: VerbEntry, targetKey: ConjugationKey, c
   const pool = new Set<string>();
   for (const c of shuffleArray(candidates)) {
     if (pool.size >= 3) break;
-    if (c && c !== correctText) pool.add(c);
+    if (c && c !== correctText && c !== '—') pool.add(c);
   }
+  const unavailable = new Set(verb.unavailableForms ?? []);
   for (const other of shuffleArray(PRACTICE_FORMS)) {
     if (pool.size >= 3) break;
+    if (unavailable.has(other.key)) continue;
     const candidate = verb.forms[other.key].text;
-    if (candidate !== correctText) {
+    if (candidate !== correctText && candidate !== '—') {
       pool.add(candidate);
     }
   }
@@ -178,8 +180,18 @@ function buildPlausibleDistractors(verb: VerbEntry, targetKey: ConjugationKey, c
 
 export function createPracticeQuestion(lang: Lang = 'zh'): PracticeQuestion {
   const verbsList = Object.values(VERBS);
-  const verb = verbsList[Math.floor(Math.random() * verbsList.length)];
-  const formSpec = PRACTICE_FORMS[Math.floor(Math.random() * PRACTICE_FORMS.length)];
+  let verb = verbsList[Math.floor(Math.random() * verbsList.length)];
+  let formSpec = PRACTICE_FORMS[Math.floor(Math.random() * PRACTICE_FORMS.length)];
+
+  // Ensure the selected verb actually possesses the target conjugation in modern Japanese
+  for (let attempt = 0; attempt < 25; attempt++) {
+    const unavailable = verb.unavailableForms ?? [];
+    if (!unavailable.includes(formSpec.key) && verb.forms[formSpec.key].text !== '—') {
+      break;
+    }
+    verb = verbsList[Math.floor(Math.random() * verbsList.length)];
+    formSpec = PRACTICE_FORMS[Math.floor(Math.random() * PRACTICE_FORMS.length)];
+  }
   const correct = verb.forms[formSpec.key];
 
   const distractors = buildPlausibleDistractors(verb, formSpec.key, correct.text);

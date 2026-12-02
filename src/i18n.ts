@@ -23,6 +23,7 @@ export interface UiStrings {
   formulaTitle: string;
   breakdownTitle: string;
   speakBtn: string;
+  replayBtn: string;
   toastSpeechUnsupported: string;
   finderPlaceholder: string;
   finderEmpty: string;
@@ -32,7 +33,7 @@ export interface UiStrings {
   chartHint: string;
   chartColVerb: string;
   chartJumpTitle: string;
-  chartFilterAll: string;
+  chartFilterAll: (n: number) => string;
   chartFilterGodan: string;
   chartFilterIchidan: string;
   chartFilterIrregular: string;
@@ -119,6 +120,7 @@ export const UI_STRINGS: Record<Lang, UiStrings> = {
     formulaTitle: '变形推导公式',
     breakdownTitle: '当前词形拆解',
     speakBtn: '朗读发音',
+    replayBtn: '重播动画',
     toastSpeechUnsupported: '当前浏览器不支持语音合成朗读。',
     finderPlaceholder: '输入动词或变形名称（如：て形、音便、可能形、書く）...',
     finderEmpty: '没有找到匹配的课程或动词。',
@@ -128,7 +130,7 @@ export const UI_STRINGS: Record<Lang, UiStrings> = {
     chartHint: '点击表头跳转到对应动画课程；点击任意变形词形即可朗读发音。',
     chartColVerb: '动词 / 分类',
     chartJumpTitle: '跳转到课程',
-    chartFilterAll: '全部 (14)',
+    chartFilterAll: (n) => `全部 (${n})`,
     chartFilterGodan: '五段 (I类)',
     chartFilterIchidan: '一段 (II类)',
     chartFilterIrregular: '不规则 (III类)',
@@ -214,6 +216,7 @@ export const UI_STRINGS: Record<Lang, UiStrings> = {
     formulaTitle: '活用ステップ',
     breakdownTitle: '語幹と語尾の分解',
     speakBtn: '発音を聞く',
+    replayBtn: '再生',
     toastSpeechUnsupported: 'お使いのブラウザは音声読み上げに対応していません。',
     finderPlaceholder: 'トピックや動詞を検索（例：て形、音便、可能形、書く）...',
     finderEmpty: '一致するレッスンが見つかりません。',
@@ -223,7 +226,7 @@ export const UI_STRINGS: Record<Lang, UiStrings> = {
     chartHint: '見出しクリックで該当レッスンへ移動、活用形クリックで発音を再生します。',
     chartColVerb: '動詞 / 分類',
     chartJumpTitle: 'レッスンへ移動',
-    chartFilterAll: 'すべて (14)',
+    chartFilterAll: (n) => `すべて (${n})`,
     chartFilterGodan: '五段 (I類)',
     chartFilterIchidan: '一段 (II類)',
     chartFilterIrregular: '変格 (III類)',

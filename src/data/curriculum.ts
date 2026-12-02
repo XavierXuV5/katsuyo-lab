@@ -41,6 +41,14 @@ function godanShiftSteps(opts: {
     const row = rowForVerb(v);
     const targetKana = row[targetVowel];
     const stemDisplay = v.stem || '（无固定词干）';
+    if (v.id === 'aru' && formKey === 'nai') {
+      return [
+        f([['kw', '原形  '], ['op', '← '], ['val', 'ある'], ['com', '  // 存在动词 (五段特例)']]),
+        f([['kw', '陷阱  '], ['op', '✕ '], ['plain', 'あらない'], ['com', '  // 绝不能按常规ら行变！']]),
+        f([['kw', '特例  '], ['op', '← '], ['val', 'ない'], ['com', '  // 存在否定直接为「ない」']]),
+        f([['kw', '礼貌  '], ['op', '← '], ['plain', 'ありません'], ['com', '  // 礼貌体否定']]),
+      ];
+    }
     if (v.group === 'godan') {
       return [
         f([['kw', '原形  '], ['op', '← '], ['val', `${v.kanji}`], ['com', `  // ${v.rowLabel}`]]),
@@ -98,7 +106,14 @@ function godanShiftSteps(opts: {
       { key: '原形 (辞書形)', sub: v.meaningZh, value: `${v.kanji}（${v.reading}）` },
     ];
     if (stageIndex >= 2) {
-      if (v.group === 'irregular') {
+      if (v.id === 'aru' && formKey === 'nai') {
+        rows.push({
+          key: '特殊规则',
+          sub: '否定大例外',
+          value: '不接「あら」，整体变为「ない」',
+          highlight: stageIndex === 2,
+        });
+      } else if (v.group === 'irregular') {
         rows.push({
           key: '变化特征',
           sub: 'サ変・カ変不规则',
@@ -115,17 +130,26 @@ function godanShiftSteps(opts: {
       }
     }
     if (stageIndex >= 3) {
-      rows.push({
-        key: v.group === 'godan' ? '词尾段位变化' : '词尾处理',
-        sub:
-          v.group === 'godan'
-            ? `う段 → ${targetVowelName}`
-            : v.group === 'irregular'
-            ? '不规则特殊变化'
-            : '去掉「る」直连后缀',
-        value: v.group === 'godan' ? `${v.ending} → ${targetKana}` : `${v.kanji} → ${v.forms[formKey].text}`,
-        highlight: stageIndex === 3,
-      });
+      if (v.id === 'aru' && formKey === 'nai') {
+        rows.push({
+          key: '词尾处理',
+          sub: '存在否定特例',
+          value: 'ある → ない（非 あらない）',
+          highlight: stageIndex === 3,
+        });
+      } else {
+        rows.push({
+          key: v.group === 'godan' ? '词尾段位变化' : '词尾处理',
+          sub:
+            v.group === 'godan'
+              ? `う段 → ${targetVowelName}`
+              : v.group === 'irregular'
+              ? '不规则特殊变化'
+              : '去掉「る」直连后缀',
+          value: v.group === 'godan' ? `${v.ending} → ${targetKana}` : `${v.kanji} → ${v.forms[formKey].text}`,
+          highlight: stageIndex === 3,
+        });
+      }
     }
     if (stageIndex >= 4) {
       rows.push({
@@ -155,6 +179,7 @@ function godanShiftSteps(opts: {
         badge: `${formName} · 切分原形`,
         slots: [
           {
+            id: 'stem',
             label: '词干 (語幹)',
             value: v.stem || v.kanji,
             highlight: 'dark',
@@ -162,13 +187,14 @@ function godanShiftSteps(opts: {
             pin: '固定不动',
           },
           {
+            id: 'ending',
             label: '词尾 (語尾)',
             value: v.group === 'irregular' && v.kanji === 'する' ? 'する' : v.ending,
             highlight: 'coral',
             raised: true,
             pin: '即将变形',
           },
-          { label: '接续槽位', value: '?', highlight: 'none', raised: false },
+          { id: 'suffix', label: '接续槽位', value: '?', highlight: 'none', raised: false },
         ],
       }),
     },
@@ -184,6 +210,17 @@ function godanShiftSteps(opts: {
       buildFormula,
       buildBreakdown: (v) => baseBreakdown(v, 2),
       buildStage: (v) => {
+        if (v.id === 'aru' && formKey === 'nai') {
+          return {
+            mode: 'strip',
+            badge: '存在动词「ある」· 准备否定变形',
+            slots: [
+              { id: 'stem', label: '原形', value: 'ある', highlight: 'dark', raised: true, pin: '存在动词' },
+              { id: 'ending', label: '常见误区', value: 'あらない', highlight: 'none', raised: false, pin: '不可这样变' },
+              { id: 'suffix', label: '特例目标', value: 'ない', highlight: 'coral', raised: true },
+            ],
+          };
+        }
         if (v.group === 'godan') {
           const row = rowForVerb(v);
           return {
@@ -203,8 +240,8 @@ function godanShiftSteps(opts: {
               mode: 'strip',
               badge: `${v.rowLabel} · 整体特殊变形`,
               slots: [
-                { label: 'サ变动词', value: 'する', highlight: 'dark', raised: true, pin: '整体变化' },
-                { label: '目标形态', value: formName, highlight: 'coral', raised: true, pin: '不规则记忆' },
+                { id: 'stem', label: 'サ变动词', value: 'する', highlight: 'dark', raised: true, pin: '整体变化' },
+                { id: 'result', label: '目标形态', value: formName, highlight: 'coral', raised: true, pin: '不规则记忆' },
               ],
             };
           }
@@ -212,9 +249,9 @@ function godanShiftSteps(opts: {
             mode: 'strip',
             badge: `${v.rowLabel} · 词干读音随形变化`,
             slots: [
-              { label: 'カ变动词', value: '来る', highlight: 'dark', raised: true, pin: 'く→き/こ' },
-              { label: '剥离词尾', value: 'る', highlight: 'none', raised: false, pin: '替换' },
-              { label: '目标后缀', value: suffix || '∅', highlight: 'none', raised: false },
+              { id: 'stem', label: 'カ变动词', value: '来る', highlight: 'dark', raised: true, pin: 'く→き/こ' },
+              { id: 'ending', label: '剥离词尾', value: 'る', highlight: 'none', raised: false, pin: '替换' },
+              { id: 'suffix', label: '目标后缀', value: suffix || '∅', highlight: 'none', raised: false },
             ],
           };
         }
@@ -222,9 +259,9 @@ function godanShiftSteps(opts: {
           mode: 'strip',
           badge: `${v.rowLabel} · 去掉「る」`,
           slots: [
-            { label: '保留词干', value: v.stem || '—', highlight: 'dark', raised: true, pin: '保留' },
-            { label: '剥离词尾', value: v.ending, highlight: 'none', raised: false, pin: '舍弃' },
-            { label: '目标后缀', value: suffix || '∅', highlight: 'none', raised: false },
+            { id: 'stem', label: '保留词干', value: v.stem || '—', highlight: 'dark', raised: true, pin: '保留' },
+            { id: 'ending', label: '剥离词尾', value: v.ending, highlight: 'none', raised: false, pin: '舍弃' },
+            { id: 'suffix', label: '目标后缀', value: suffix || '∅', highlight: 'none', raised: false },
           ],
         };
       },
@@ -241,6 +278,17 @@ function godanShiftSteps(opts: {
       buildFormula,
       buildBreakdown: (v) => baseBreakdown(v, 3),
       buildStage: (v) => {
+        if (v.id === 'aru' && formKey === 'nai') {
+          return {
+            mode: 'strip',
+            badge: '特例：ある → ない（非 あらない）',
+            slots: [
+              { id: 'stem', label: '原形', value: 'ある', highlight: 'dark', raised: true },
+              { id: 'result', label: '简体否定', value: 'ない', highlight: 'coral', raised: true, pin: '绝对特例' },
+            ],
+            arrow: { from: 0, to: 1, label: '整体变为 ない' },
+          };
+        }
         if (v.group === 'godan') {
           const row = rowForVerb(v);
           return {
@@ -260,8 +308,8 @@ function godanShiftSteps(opts: {
             mode: 'strip',
             badge: `${v.rowLabel} · 特殊变形规则`,
             slots: [
-              { label: v.kanji === 'する' ? 'サ変原形' : 'カ変原形', value: v.kanji, highlight: 'dark', raised: true },
-              { label: formName, value: v.forms[formKey].text, highlight: 'coral', raised: true, pin: v.forms[formKey].reading },
+              { id: 'stem', label: v.kanji === 'する' ? 'サ変原形' : 'カ変原形', value: v.kanji, highlight: 'dark', raised: true },
+              { id: 'result', label: formName, value: v.forms[formKey].text, highlight: 'coral', raised: true, pin: v.forms[formKey].reading },
             ],
             arrow: { from: 0, to: 1, label: '整体特殊变形' },
           };
@@ -270,8 +318,8 @@ function godanShiftSteps(opts: {
           mode: 'strip',
           badge: `${v.rowLabel} · 准备接续`,
           slots: [
-            { label: '词干', value: v.stem || '特殊', highlight: 'dark', raised: true },
-            { label: '接续后缀', value: suffix || '∅', highlight: 'coral', raised: true, pin: '接上' },
+            { id: 'stem', label: '词干', value: v.stem || '特殊', highlight: 'dark', raised: true },
+            { id: 'suffix', label: '接续后缀', value: suffix || '∅', highlight: 'coral', raised: true, pin: '接上' },
           ],
           arrow: { from: 0, to: 1, label: '直接拼接' },
         };
@@ -289,13 +337,25 @@ function godanShiftSteps(opts: {
       buildFormula,
       buildBreakdown: (v) => baseBreakdown(v, 4),
       buildStage: (v) => {
+        if (v.id === 'aru' && formKey === 'nai') {
+          return {
+            mode: 'strip',
+            badge: '结果：ない（过去否定：なかった）',
+            slots: [
+              { id: 'stem', label: '存在原形', value: 'ある', highlight: 'dark', raised: true },
+              { id: 'result', label: 'ない形', value: 'ない', highlight: 'coral', raised: true, pin: '礼貌：ありません' },
+            ],
+            arrow: { from: 0, to: 1, label: 'ある → ない' },
+          };
+        }
         const row = rowForVerb(v);
         const targetKana = row[targetVowel];
         const slots: StageSlot[] =
           v.group === 'godan'
             ? [
-                { label: '词干', value: v.stem, highlight: 'dark', raised: true },
+                { id: 'stem', label: '词干', value: v.stem, highlight: 'dark', raised: true },
                 {
+                  id: 'ending',
                   label: targetVowelName,
                   value: targetKana,
                   highlight: 'coral',
@@ -303,9 +363,10 @@ function godanShiftSteps(opts: {
                   pin: `${v.ending}→${targetKana}`,
                 },
                 ...(suffix
-                  ? [{ label: '后缀', value: suffix, highlight: 'teal' as const, raised: true }]
+                  ? [{ id: 'suffix', label: '后缀', value: suffix, highlight: 'teal' as const, raised: true }]
                   : []),
                 {
+                  id: 'result',
                   label: formName,
                   value: v.forms[formKey].text,
                   highlight: 'coral',
@@ -314,8 +375,9 @@ function godanShiftSteps(opts: {
                 },
               ]
             : [
-                { label: '基础', value: v.stem || v.kanji, highlight: 'dark', raised: true },
+                { id: 'stem', label: '基础', value: v.stem || v.kanji, highlight: 'dark', raised: true },
                 {
+                  id: 'result',
                   label: formName,
                   value: v.forms[formKey].text,
                   highlight: 'coral',
@@ -338,7 +400,7 @@ export const CHAPTERS: Chapter[] = [
   {
     id: 'ch01',
     number: '01',
-    title: '动词分类基础',
+    title: '动词分类与原理',
     lessons: [
       {
         slug: 'groups',
@@ -641,7 +703,7 @@ export const CHAPTERS: Chapter[] = [
         chapterId: 'ch01',
         title: '容易混淆的「る」动词',
         subtitle: '为什么「帰る」「知る」长得像一段，却是五段？',
-        verbIds: ['kaeru', 'taberu'],
+        verbIds: ['kaeru', 'shiru', 'taberu'],
         steps: [
           {
             tag: '陷阱识别',
@@ -722,47 +784,130 @@ export const CHAPTERS: Chapter[] = [
   {
     id: 'ch02',
     number: '02',
-    title: '基础礼貌与否定',
+    title: '礼貌・否定・过去',
     lessons: [
       {
         slug: 'masu',
         chapterId: 'ch02',
-        title: 'ます形（礼貌体 / 連用形）',
-        subtitle: '五段移至い段 + ます，一段去る + ます',
+        title: 'ます形与礼貌四态（連用形）',
+        subtitle: '五段い段 + ます / 一段去る + ます，并掌握 ません・ました・ましょう',
         verbIds: ['kaku', 'matsu', 'taberu', 'suru', 'kuru'],
-        steps: godanShiftSteps({
-          formKey: 'masu',
-          formName: 'ます形',
-          targetVowel: 1,
-          targetVowelName: 'い段',
-          suffix: 'ます',
-          tag: 'い段移位',
-          explainRule: (v, targetKana) =>
-            v.group === 'godan'
-              ? [`${v.ending}→${targetKana} 再接 ます`]
-              : ['去掉「る」直接接 ます'],
-          noteText: '「ます」前面连着的这个形式叫「ます形词干（連用形）」，以后接「〜たい（想）」「〜やすい（容易）」全都用它！',
-        }),
+        steps: [
+          ...godanShiftSteps({
+            formKey: 'masu',
+            formName: 'ます形',
+            targetVowel: 1,
+            targetVowelName: 'い段',
+            suffix: 'ます',
+            tag: 'い段移位',
+            explainRule: (v, targetKana) =>
+              v.group === 'godan'
+                ? [`${v.ending}→${targetKana} 再接 ます`]
+                : ['去掉「る」直接接 ます'],
+            noteText: '「ます」前面连着的这个形式叫「ます形词干（連用形）」，以后接「〜たい（想）」「〜やすい（容易）」全都用它！',
+          }),
+          {
+            tag: '礼貌四态',
+            title: '礼貌体的否定、过去与邀约（〜ましょう）',
+            paragraphs: [
+              '拿到<span class="inline-jp">ます形词干</span>后，只需替换末尾助动词即可完成全部初级礼貌时态：',
+              '现在肯定 <span class="inline-coral">〜ます</span> ／ 否定 <span class="inline-coral">〜ません</span> ／ 过去 <span class="inline-coral">〜ました</span> ／ 过去否定 <span class="inline-coral">〜ませんでした</span> ／ 礼貌邀约 <span class="inline-coral">〜ましょう</span>（一起…吧）。',
+            ],
+            activeLines: [4, 5],
+            speakKey: 'masu',
+            buildFormula: (v) => {
+              const stem = v.forms.masu.text.slice(0, -2);
+              return [
+                f([['kw', '词干  '], ['op', '← '], ['plain', stem], ['com', '  // ます形词干（連用形）']]),
+                f([['kw', '否定  '], ['op', '← '], ['val', `${stem}ません`], ['com', '  // 不做…']]),
+                f([['kw', '过去  '], ['op', '← '], ['val', `${stem}ました`], ['com', '  // 做了…']]),
+                f([['kw', '过去否'], ['op', '← '], ['val', `${stem}ませんでした`], ['com', '  // 没做…']]),
+                f([['kw', '邀约  '], ['op', '← '], ['val', `${stem}ましょう`], ['com', '  // 一起…吧']]),
+              ];
+            },
+            buildBreakdown: (v) => {
+              const stem = v.forms.masu.text.slice(0, -2);
+              return [
+                { key: '礼貌否定', value: `${stem}ません` },
+                { key: '礼貌过去', value: `${stem}ました` },
+                { key: '过去否定', value: `${stem}ませんでした` },
+                { key: '礼貌邀约', value: `${stem}ましょう`, highlight: true },
+              ];
+            },
+            buildStage: (v) => {
+              const stem = v.forms.masu.text.slice(0, -2);
+              return {
+                mode: 'matrix',
+                badge: `${v.kanji} · 礼貌体四态扩展`,
+                matrix: {
+                  title: `词干「${stem}」+ 不同礼貌结尾`,
+                  tiles: [
+                    { endings: '现在否定', target: `${stem}ません`, example: '不做某事', active: true, tag: '否定' },
+                    { endings: '过去肯定', target: `${stem}ました`, example: '做过某事', active: true, tag: '过去' },
+                    { endings: '过去否定', target: `${stem}ませんでした`, example: '当时没做', active: true, tag: '过去否' },
+                    { endings: '礼貌邀约', target: `${stem}ましょう`, example: '一起…吧 / 我来…吧', active: true, tag: '劝诱' },
+                  ],
+                },
+              };
+            },
+          },
+        ],
       },
       {
         slug: 'nai',
         chapterId: 'ch02',
-        title: 'ない形（简体否定 / 未然形）',
-        subtitle: '五段移至あ段 + ない（注意「う → わ」陷阱）',
-        verbIds: ['kaku', 'kau', 'taberu', 'suru', 'kuru'],
-        steps: godanShiftSteps({
-          formKey: 'nai',
-          formName: 'ない形',
-          targetVowel: 0,
-          targetVowelName: 'あ段',
-          suffix: 'ない',
-          tag: 'あ段移位',
-          explainRule: (v, targetKana) =>
-            v.group === 'godan'
-              ? [`${v.ending}→${targetKana} 再接 ない`]
-              : ['去掉「る」或特殊变化 + ない'],
-          noteText: '特别注意「買う・会う・言う」等以「う」结尾的五段动词：あ段不是「あ」，而是「わ」（買わない），这是历史上わ行残留下来的读音！',
-        }),
+        title: 'ない形与「ある → ない」特例（未然形）',
+        subtitle: '五段あ段 + ない（注意「う → わ」与存在动词「ある → ない」）',
+        verbIds: ['kaku', 'kau', 'aru', 'taberu', 'suru', 'kuru'],
+        steps: [
+          ...godanShiftSteps({
+            formKey: 'nai',
+            formName: 'ない形',
+            targetVowel: 0,
+            targetVowelName: 'あ段',
+            suffix: 'ない',
+            tag: 'あ段移位',
+            explainRule: (v, targetKana) =>
+              v.group === 'godan'
+                ? [`${v.ending}→${targetKana} 再接 ない`]
+                : ['去掉「る」或特殊变化 + ない'],
+            noteText: '特别注意「買う・会う・言う」等以「う」结尾的五段动词：あ段不是「あ」，而是「わ」（買わない），这是历史上わ行残留下来的读音！',
+          }),
+          {
+            tag: '核心例外',
+            title: '高频特例总结：「う → わ」与「ある → ない」',
+            paragraphs: [
+              '初级「ない形」有两大必考例外：第一是以<span class="inline-coral">う</span>结尾的五段动词（買う → <span class="inline-coral">買わない</span>），移到あ段时要变成「わ」。',
+              '第二是表示存在的五段动词<span class="inline-coral">ある</span>：它的否定<strong>绝不是「あらない」</strong>，而是直接变成<span class="inline-coral">ない</span>（过去否定 <span class="inline-jp">なかった</span>，礼貌否定 <span class="inline-jp">ありません</span>）。',
+            ],
+            activeLines: [3, 4],
+            speakKey: 'nai',
+            buildFormula: () => [
+              f([['kw', 'う结尾'], ['op', '→ '], ['val', '買わない'], ['com', '  // う 变 わ，非 買あない']]),
+              f([['kw', 'ある  '], ['op', '→ '], ['val', 'ない / なかった'], ['com', '  // 存在否定直接变 ない']]),
+              f([['kw', 'する  '], ['op', '→ '], ['val', 'しない / しなかった'], ['com', '  // サ变不规则']]),
+              f([['kw', '来る  '], ['op', '→ '], ['val', '来ない (こない)'], ['com', '  // カ变读音变 こ']]),
+            ],
+            buildBreakdown: (v) => [
+              { key: '当前示例', value: v.kanji },
+              { key: 'ない形结果', sub: v.forms.nai.reading, value: v.forms.nai.text, highlight: true },
+              { key: '过去否定', sub: v.forms.nakatta.reading, value: v.forms.nakatta.text },
+            ],
+            buildStage: (v) => ({
+              mode: 'matrix',
+              badge: 'ない形四大易错点总览',
+              matrix: {
+                title: '点击上方示例动词，核对各自规则',
+                tiles: [
+                  { endings: '〜う (買う)', target: '買わない', example: 'う → わ + ない', active: v.id === 'kau', tag: 'わ行残音' },
+                  { endings: 'ある (存在)', target: 'ない', example: '绝不是 あらない！', active: v.id === 'aru', tag: '核心例外' },
+                  { endings: 'する (サ変)', target: 'しない', example: 'しなかった', active: v.id === 'suru', tag: '不规则' },
+                  { endings: '来る (カ変)', target: '来ない(こない)', example: '来(こ)なかった', active: v.id === 'kuru', tag: '读音变化' },
+                ],
+              },
+            }),
+          },
+        ],
       },
       {
         slug: 'ta-past',
@@ -984,10 +1129,10 @@ export const CHAPTERS: Chapter[] = [
               mode: 'strip',
               badge: `词尾变形：${v.ending} → っ`,
               slots: [
-                { label: '词干', value: v.stem, highlight: 'dark', raised: true },
-                { label: '原词尾', value: v.ending, highlight: 'none', raised: false, pin: '脱落' },
-                { label: '促音便', value: 'っ', highlight: 'coral', raised: true, pin: '替补' },
-                { label: '准备接て', value: 'て', highlight: 'none', raised: false },
+                { id: 'stem', label: '词干', value: v.stem, highlight: 'dark', raised: true },
+                { id: 'orig-ending', label: '原词尾', value: v.ending, highlight: 'none', raised: false, pin: '脱落' },
+                { id: 'sokuon', label: '促音便', value: 'っ', highlight: 'coral', raised: true, pin: '替补' },
+                { id: 'suffix', label: '准备接て', value: 'て', highlight: 'none', raised: false },
               ],
               arrow: { from: 1, to: 2, label: '变促音っ' },
             }),
@@ -1019,10 +1164,10 @@ export const CHAPTERS: Chapter[] = [
               mode: 'strip',
               badge: `结果：${v.forms.te.text}`,
               slots: [
-                { label: '词干', value: v.stem, highlight: 'dark', raised: true },
-                { label: '促音', value: 'っ', highlight: 'coral', raised: true },
-                { label: '后缀', value: 'て', highlight: 'teal', raised: true },
-                { label: 'て形', value: v.forms.te.text, highlight: 'coral', raised: true, pin: v.forms.te.reading },
+                { id: 'stem', label: '词干', value: v.stem, highlight: 'dark', raised: true },
+                { id: 'sokuon', label: '促音', value: 'っ', highlight: 'coral', raised: true },
+                { id: 'suffix', label: '后缀', value: 'て', highlight: 'teal', raised: true },
+                { id: 'result', label: 'て形', value: v.forms.te.text, highlight: 'coral', raised: true, pin: v.forms.te.reading },
               ],
               arrow: { from: 0, to: 3, label: 'って' },
             }),
@@ -1219,8 +1364,102 @@ export const CHAPTERS: Chapter[] = [
   {
     id: 'ch04',
     number: '04',
-    title: '能力・意向・条件',
+    title: '愿望・能力・意向・条件',
     lessons: [
+      {
+        slug: 'tai-desire',
+        chapterId: 'ch04',
+        title: '愿望形「〜たい・〜たがる」',
+        subtitle: 'ます形词干 + たい（按い形容词变形），第三人称用五段「〜たがる」',
+        verbIds: ['kaku', 'taberu', 'suru', 'kuru'],
+        steps: [
+          {
+            tag: '个人愿望',
+            title: 'ます形词干 + 「たい」：我想做某事',
+            paragraphs: [
+              '想表达自己（或询问对方）“想做某事”，只需要取出<span class="inline-jp">ます形词干（連用形）</span>，去掉「ます」换成<span class="inline-coral">たい</span>！',
+              '接上「たい」后，整个词变成<span class="inline-coral">い形容词</span>：否定是 <span class="inline-jp">〜たくない</span>，过去是 <span class="inline-jp">〜たかった</span>，过去否定是 <span class="inline-jp">〜たくなかった</span>。',
+            ],
+            activeLines: [1, 2, 3],
+            speakKey: 'masu',
+            buildFormula: (v) => {
+              const stem = v.forms.masu.text.slice(0, -2);
+              return [
+                f([['kw', 'ます形 '], ['op', '← '], ['plain', v.forms.masu.text]]),
+                f([['kw', '愿望形 '], ['op', '← '], ['val', `${stem}たい`], ['com', '  // 接上「たい」']]),
+                f([['kw', '否定   '], ['op', '← '], ['val', `${stem}たくない`], ['com', '  // 按い形容词变']]),
+                f([['kw', '过去   '], ['op', '← '], ['val', `${stem}たかった`], ['com', '  // 当时想做…']]),
+              ];
+            },
+            buildBreakdown: (v) => {
+              const stem = v.forms.masu.text.slice(0, -2);
+              return [
+                { key: 'ます形词干', value: stem },
+                { key: '我想做…', value: `${stem}たい`, highlight: true },
+                { key: '不想做…', value: `${stem}たくない` },
+                { key: '曾想做…', value: `${stem}たかった` },
+              ];
+            },
+            buildStage: (v) => {
+              const stem = v.forms.masu.text.slice(0, -2);
+              return {
+                mode: 'strip',
+                badge: `愿望形：${stem}たい`,
+                slots: [
+                  { id: 'stem', label: 'ます形词干', value: stem, highlight: 'dark', raised: true },
+                  { id: 'suffix', label: '愿望助动词', value: 'たい', highlight: 'teal', raised: true, pin: '变い形容词' },
+                  { id: 'result', label: '完成', value: `${stem}たい`, highlight: 'coral', raised: true },
+                ],
+                arrow: { from: 0, to: 2, label: '去ます + たい' },
+              };
+            },
+          },
+          {
+            tag: '第三人称',
+            title: '描述他人想做：「〜たがる」（转为五段动词）',
+            paragraphs: [
+              '日语中「〜たい」一般只用于第一人称（或直接问第二人称）。描述<strong>他人</strong>看起来想做某事时，需要把「い」换成<span class="inline-coral">がる</span>，常用<span class="inline-coral">〜たがっている</span>。',
+              '注意：「〜たがる」本身变成了一个标准的<span class="inline-coral">ら行五段动词</span>（否定 <span class="inline-jp">〜たがらない</span>）。',
+            ],
+            note: {
+              label: '句型搭配提示',
+              text: '「〜たい」的宾语可以用「を」或「が」（水が飲みたい / 水を飲みたい），而「〜たがる」通常只用「を」。',
+            },
+            activeLines: [3, 4],
+            speakKey: 'masu',
+            buildFormula: (v) => {
+              const stem = v.forms.masu.text.slice(0, -2);
+              return [
+                f([['kw', '第一人称'], ['op', '← '], ['plain', `${stem}たい`], ['com', '  // い形容词活用']]),
+                f([['kw', '第三人称'], ['op', '← '], ['val', `${stem}たがる`], ['com', '  // 变为ら行五段']]),
+                f([['kw', '客观描述'], ['op', '← '], ['val', `${stem}たがっている`], ['com', '  // 他看起来想…']]),
+                f([['kw', '他人否定'], ['op', '← '], ['plain', `${stem}たがらない`]]),
+              ];
+            },
+            buildBreakdown: (v) => {
+              const stem = v.forms.masu.text.slice(0, -2);
+              return [
+                { key: 'い形容词型', value: `${stem}たい` },
+                { key: '五段动词型', value: `${stem}たがる`, highlight: true },
+                { key: '客观状态', value: `${stem}たがっている` },
+              ];
+            },
+            buildStage: (v) => {
+              const stem = v.forms.masu.text.slice(0, -2);
+              return {
+                mode: 'strip',
+                badge: `词性转换：たい → たがる`,
+                slots: [
+                  { id: 'stem', label: 'ます形词干', value: stem, highlight: 'dark', raised: true },
+                  { id: 'suffix', label: '去い + がる', value: 'たがる', highlight: 'teal', raised: true, pin: 'ら行五段化' },
+                  { id: 'result', label: '他人愿望', value: `${stem}たがっている`, highlight: 'coral', raised: true },
+                ],
+                arrow: { from: 0, to: 2, label: '第三人称表达' },
+              };
+            },
+          },
+        ],
+      },
       {
         slug: 'potential',
         chapterId: 'ch04',
@@ -1264,18 +1503,85 @@ export const CHAPTERS: Chapter[] = [
         }),
       },
       {
+        slug: 'conditional-tara',
+        chapterId: 'ch04',
+        title: '条件形①：「たら形」与「と」',
+        subtitle: '「た形 + ら」最百搭的条件句，以及表示必然结果的「原形 + と」',
+        verbIds: ['kaku', 'kau', 'taberu', 'suru', 'kuru'],
+        steps: [
+          {
+            tag: 'たら形',
+            title: '「たら形」：在「た形」后面直接加「ら」',
+            paragraphs: [
+              '和「た形」一样，<span class="inline-coral">たら形</span>完全复用「て/た形」的音便结果：只需在<span class="inline-jp">た形（过去式）</span>末尾加一个<span class="inline-coral">ら</span>即可！',
+              '它是最百搭的条件形：既能表示假定（如果写了就…），也能表示“某事做完之后”（写完后就…）以及意外发现，后句可以接命令、请求或意志。',
+            ],
+            activeLines: [1, 2, 3],
+            speakKey: 'ta',
+            buildFormula: (v) => [
+              f([['kw', '原形  '], ['op', '← '], ['plain', v.kanji]]),
+              f([['kw', 'た形  '], ['op', '← '], ['val', v.forms.ta.text], ['com', `  // ${v.forms.ta.reading}`]]),
+              f([['kw', '接ら  '], ['op', '← '], ['val', `${v.forms.ta.text}ら`], ['com', `  // ${v.forms.ta.reading}ら`]]),
+              f([['kw', '必然と'], ['op', '← '], ['plain', `${v.kanji}と`], ['com', '  // 原形直接 + と']]),
+            ],
+            buildBreakdown: (v) => [
+              { key: 'た形基础', value: v.forms.ta.text },
+              { key: 'たら形结果', sub: `${v.forms.ta.reading}ら`, value: `${v.forms.ta.text}ら`, highlight: true },
+              { key: '否定条件', value: `${v.forms.nakatta.text}ら` },
+            ],
+            buildStage: (v) => ({
+              mode: 'strip',
+              badge: `た形 + ら → ${v.forms.ta.text}ら`,
+              slots: [
+                { id: 'stem', label: 'た形', value: v.forms.ta.text, highlight: 'dark', raised: true },
+                { id: 'suffix', label: '条件后缀', value: 'ら', highlight: 'teal', raised: true },
+                { id: 'result', label: 'たら形', value: `${v.forms.ta.text}ら`, highlight: 'coral', raised: true, pin: `${v.forms.ta.reading}ら` },
+              ],
+              arrow: { from: 0, to: 2, label: 'た形 + ら' },
+            }),
+          },
+          {
+            tag: '必然条件と',
+            title: '「原形 + と」：自然规律与机械联动',
+            paragraphs: [
+              '在<span class="inline-jp">辞書形（原形）</span>或<span class="inline-jp">ない形</span>后直接接<span class="inline-coral">と</span>，表示“一做 A 就必然出现 B”（自然规律、机器操作、指路或瞬间发现）。',
+              '重要限制：<span class="inline-coral">「と」的后半句不能接请求、命令、意志或建议</span>（如「〜てください」「〜ましょう」）。要表达请求或主观打算，请用「たら」！',
+            ],
+            activeLines: [4],
+            speakKey: 'dict',
+            buildFormula: (v) => [
+              f([['kw', 'たら形'], ['op', '← '], ['val', `${v.forms.ta.text}ら`], ['com', '  // 可接请求/命令/意志']]),
+              f([['kw', '肯定と'], ['op', '← '], ['val', `${v.kanji}と`], ['com', '  // 必然/习惯结果']]),
+              f([['kw', '否定と'], ['op', '← '], ['plain', `${v.forms.nai.text}と`], ['com', '  // 如果不…就会…']]),
+            ],
+            buildBreakdown: (v) => [
+              { key: '「たら」', sub: '时间先后/假设/请求皆可', value: `${v.forms.ta.text}ら` },
+              { key: '「と」', sub: '客观必然（禁接命令请求）', value: `${v.kanji}と`, highlight: true },
+            ],
+            buildStage: (v) => ({
+              mode: 'strip',
+              badge: `条件对比：たら vs と`,
+              slots: [
+                { id: 'stem', label: 'たら形', value: `${v.forms.ta.text}ら`, highlight: 'coral', raised: true, pin: '可接请求/打算' },
+                { id: 'result', label: '原形 + と', value: `${v.kanji}と`, highlight: 'dark', raised: true, pin: '客观必然' },
+              ],
+            }),
+          },
+        ],
+      },
+      {
         slug: 'conditional-ba',
         chapterId: 'ch04',
-        title: '假定形「ば形」与命令形',
-        subtitle: '一举掌握え段的两大实用变形：如果(ば) 与 命令',
-        verbIds: ['kaku', 'hanasu', 'taberu', 'kuru'],
+        title: '条件形②：「ば形」、命令形与禁止形',
+        subtitle: 'え段「ば形」、口语/书面命令形，以及 たら・ば・と・なら 对比',
+        verbIds: ['kaku', 'hanasu', 'taberu', 'suru', 'kuru'],
         steps: [
           {
             tag: '仮定形',
             title: '假定形「ば形」：如果做…的话',
             paragraphs: [
-              '想表达「只要……就……」或「如果……的话」，无论是五段还是二段，统一让词尾变化到<span class="inline-coral">え段</span>再接<span class="inline-coral">ば</span>！',
-              '五段：<span class="inline-jp">書く → 書けば</span>；一段：<span class="inline-jp">食べる → 食べれば</span>（去る加「れば」）。',
+              '想表达“只要满足条件 A 就会成立 B”的一般假定，让词尾变化到<span class="inline-coral">え段</span>再接<span class="inline-coral">ば</span>！',
+              '五段：<span class="inline-jp">書く → 書けば</span>；一段：<span class="inline-jp">食べる → 食べれば</span>（去る加「れば」）；カ变：<span class="inline-jp">来る → 来れば（くれば）</span>。',
             ],
             activeLines: [1, 2, 3],
             speakKey: 'ba',
@@ -1290,7 +1596,7 @@ export const CHAPTERS: Chapter[] = [
                   ['com', v.group === 'godan' ? '  // 五段移至え段' : '  // 一段/不规则加「れ」'],
                 ]),
                 f([['kw', '接ば  '], ['op', '← '], ['val', v.forms.ba.text], ['com', `  // ${v.forms.ba.reading}`]]),
-                f([['kw', '命令  '], ['op', '← '], ['plain', v.forms.imperative.text], ['com', '  // 去掉「ば」或改「ろ」']]),
+                f([['kw', '命令  '], ['op', '← '], ['plain', v.forms.imperative.text], ['com', '  // え段 / ろ / こい']]),
               ];
             },
             buildBreakdown: (v) => [
@@ -1317,9 +1623,9 @@ export const CHAPTERS: Chapter[] = [
                 mode: 'strip',
                 badge: `假定形：${v.forms.ba.text}`,
                 slots: [
-                  { label: '词干', value: v.stem || v.kanji.slice(0, 1), highlight: 'dark', raised: true },
-                  { label: '后缀', value: 'れば', highlight: 'teal', raised: true },
-                  { label: 'ば形', value: v.forms.ba.text, highlight: 'coral', raised: true, pin: v.forms.ba.reading },
+                  { id: 'stem', label: '词干', value: v.stem || v.kanji.slice(0, 1), highlight: 'dark', raised: true },
+                  { id: 'suffix', label: '后缀', value: 'れば', highlight: 'teal', raised: true },
+                  { id: 'result', label: 'ば形', value: v.forms.ba.text, highlight: 'coral', raised: true, pin: v.forms.ba.reading },
                 ],
                 arrow: { from: 0, to: 2, label: '+ れば' },
               };
@@ -1327,20 +1633,20 @@ export const CHAPTERS: Chapter[] = [
           },
           {
             tag: '命令・禁止',
-            title: '命令形与禁止形（〜な）',
+            title: '命令形（含书面「〜よ / せよ」）与禁止形（〜な）',
             paragraphs: [
-              '五段动词的命令形非常简单，直接停在<span class="inline-coral">え段</span>不加任何后缀（如 <span class="inline-jp">書け！</span> 写！）；一段动词则是去る加<span class="inline-coral">ろ</span>（<span class="inline-jp">食べろ！</span>）。',
-              '而表示「不准做…」的禁止形更统一：任何动词都直接用<span class="inline-coral">原形 + な</span>（<span class="inline-jp">書くな / 食べるな</span>）。',
+              '五段命令形停在<span class="inline-coral">え段</span>（<span class="inline-jp">書け</span>）；一段去る加<span class="inline-coral">ろ</span>（<span class="inline-jp">食べろ</span>，书面/告示中可见 <span class="inline-jp">食べよ / 見よ</span>）；不规则是 <span class="inline-jp">する → しろ / せよ</span>、<span class="inline-jp">来る → 来い(こい)</span>。',
+              '表示「不准做…」的禁止形最统一：所有动词一律用<span class="inline-coral">原形 + な</span>（<span class="inline-jp">書くな / 食べるな</span>）。',
             ],
             note: {
               label: '礼貌提醒',
-              text: '直接命令形语气极强，日常中多用于紧急警示（止まれ！）或动漫台词，平时请求请用「〜てください」。',
+              text: '直接命令形语气极强，日常请求请用「〜てください」或柔缓的「〜なさい」。',
             },
             activeLines: [4],
             speakKey: 'imperative',
             buildFormula: (v) => [
               f([['kw', '原形  '], ['op', '← '], ['plain', v.kanji]]),
-              f([['kw', '命令形'], ['op', '← '], ['val', v.forms.imperative.text], ['com', `  // ${v.forms.imperative.reading}`]]),
+              f([['kw', '命令形'], ['op', '← '], ['val', v.forms.imperative.text], ['com', v.group === 'ichidan' ? '  // 书面体：〜よ' : v.id === 'suru' ? '  // 书面体：せよ' : `  // ${v.forms.imperative.reading}`]]),
               f([['kw', '禁止形'], ['op', '← '], ['val', v.forms.prohibitive.text], ['com', '  // 原形直接 + な']]),
             ],
             buildBreakdown: (v) => [
@@ -1351,9 +1657,42 @@ export const CHAPTERS: Chapter[] = [
               mode: 'strip',
               badge: `命令 vs 禁止`,
               slots: [
-                { label: '命令形', value: v.forms.imperative.text, highlight: 'coral', raised: true, pin: '快做！' },
-                { label: '原形 + な', value: v.forms.prohibitive.text, highlight: 'dark', raised: true, pin: '不准做！' },
+                { id: 'imp', label: '命令形', value: v.forms.imperative.text, highlight: 'coral', raised: true, pin: '快做！' },
+                { id: 'proh', label: '原形 + な', value: v.forms.prohibitive.text, highlight: 'dark', raised: true, pin: '不准做！' },
               ],
+            }),
+          },
+          {
+            tag: '条件总览',
+            title: '四大条件句型对比：たら・ば・と・なら',
+            paragraphs: [
+              '学完所有条件变形后，记住这 4 个核心分工就不会混用：<span class="inline-coral">たら</span>管万能先后/假设、<span class="inline-coral">ば</span>偏一般逻辑条件、<span class="inline-coral">と</span>管客观必然规律、<span class="inline-coral">なら</span>承接对方话题（“如果是那样的话”）。',
+            ],
+            activeLines: [3],
+            speakKey: 'ba',
+            buildFormula: (v) => [
+              f([['kw', 'たら '], ['op', '← '], ['val', `${v.forms.ta.text}ら`], ['com', '  // 时间先后・百搭假定']]),
+              f([['kw', 'ば   '], ['op', '← '], ['val', v.forms.ba.text], ['com', '  // 一般条件（动作谓语后禁接意志）']]),
+              f([['kw', 'と   '], ['op', '← '], ['plain', `${v.kanji}と`], ['com', '  // 必然规律（后禁接请求命令）']]),
+              f([['kw', 'なら '], ['op', '← '], ['plain', `${v.kanji}なら`], ['com', '  // 承接对方话题「既然/若是」']]),
+            ],
+            buildBreakdown: (v) => [
+              { key: 'たら形', value: `${v.forms.ta.text}ら` },
+              { key: 'ば形', value: v.forms.ba.text, highlight: true },
+              { key: 'と / なら', value: `${v.kanji}と / ${v.kanji}なら` },
+            ],
+            buildStage: (v) => ({
+              mode: 'matrix',
+              badge: '日语四大条件对比',
+              matrix: {
+                title: `以「${v.kanji}」为例的四大条件句型`,
+                tiles: [
+                  { endings: '〜たら (万能)', target: `${v.forms.ta.text}ら`, example: '做完后 / 如果…', active: true, tag: '先后・请求可' },
+                  { endings: '〜ば (逻辑)', target: v.forms.ba.text, example: '只要满足条件就…', active: true, tag: '一般假定' },
+                  { endings: '〜と (必然)', target: `${v.kanji}と`, example: '一…就必定…', active: false, tag: '自然/机械' },
+                  { endings: '〜なら (话题)', target: `${v.kanji}なら`, example: '既然你要…的话', active: false, tag: '承接建议' },
+                ],
+              },
             }),
           },
         ],
@@ -1363,34 +1702,67 @@ export const CHAPTERS: Chapter[] = [
   {
     id: 'ch05',
     number: '05',
-    title: '语态变化：被动与使役',
+    title: '语态变化与否定接续',
     lessons: [
       {
         slug: 'passive',
         chapterId: 'ch05',
-        title: '被动形（受け身：れる・られる）',
-        subtitle: '五段「あ段 + れる」，一段「去る + られる」',
+        title: '被动形与同形尊敬（れる・られる）',
+        subtitle: '五段「あ段 + れる」，一段「去る + られる」（兼作尊敬语）',
         verbIds: ['kaku', 'kau', 'taberu', 'suru', 'kuru'],
-        steps: godanShiftSteps({
-          formKey: 'passive',
-          formName: '被动形',
-          targetVowel: 0,
-          targetVowelName: 'あ段',
-          suffix: 'れる',
-          tag: 'あ段 + れる',
-          explainRule: (v, targetKana) =>
-            v.group === 'godan'
-              ? [`${v.ending}→${targetKana} 再加 れる`]
-              : ['一段加 られる（与可能形同形）'],
-          noteText: '变形后的被动形（如「書かれる」「食べられる」）本身全部变成新的一段动词！因此要继续变过去式或礼貌体，直接按一段规律：書かれました、書かれた。',
-        }),
+        steps: [
+          ...godanShiftSteps({
+            formKey: 'passive',
+            formName: '被动形',
+            targetVowel: 0,
+            targetVowelName: 'あ段',
+            suffix: 'れる',
+            tag: 'あ段 + れる',
+            explainRule: (v, targetKana) =>
+              v.group === 'godan'
+                ? [`${v.ending}→${targetKana} 再加 れる`]
+                : ['一段加 られる（与可能形同形）'],
+            noteText: '变形后的被动形（如「書かれる」「食べられる」）本身全部变成新的一段动词！因此要继续变过去式或礼貌体，直接按一段规律：書かれました、書かれた。',
+          }),
+          {
+            tag: '语义扩展',
+            title: '被动形的三大用法：直接被动・受害被动・尊敬语',
+            paragraphs: [
+              '除了常见的直接被动（被老师表扬）外，日语还有独特的<strong>受害被动（迷惑の受け身）</strong>，如「雨に降られた（被雨淋了，感到困扰）」，哪怕是不及物动词也能变被动！',
+              '此外，「〜れる / 〜られる」也是最常用的<strong>尊敬助动词</strong>之一（如 <span class="inline-coral">先生はもう帰られました</span>），礼貌程度低于「お〜になる」但十分自然。',
+            ],
+            activeLines: [4, 5],
+            speakKey: 'passive',
+            buildFormula: (v) => [
+              f([['kw', '被动形 '], ['op', '← '], ['val', v.forms.passive.text], ['com', '  // 成为新的一段动词']]),
+              f([['kw', '礼貌体 '], ['op', '← '], ['plain', `${v.forms.passive.text.slice(0, -1)}ます`], ['com', '  // 去る加 ます']]),
+              f([['kw', '尊敬义 '], ['op', '← '], ['val', `${v.forms.passive.text.slice(0, -1)}ました`], ['com', '  // 老师/长辈做了…']]),
+            ],
+            buildBreakdown: (v) => [
+              { key: '被动原形', sub: v.forms.passive.reading, value: v.forms.passive.text, highlight: true },
+              { key: '尊敬礼貌', value: `${v.forms.passive.text.slice(0, -1)}ます` },
+            ],
+            buildStage: (v) => ({
+              mode: 'classify',
+              badge: `被动形「${v.forms.passive.text}」的三重身份`,
+              classify: {
+                cards: [
+                  { title: '直接被动', example: v.forms.passive.text, reading: '动作承受者为主语', rule: '被别人…', active: true },
+                  { title: '受害被动', example: '雨に降られる', reading: '不及物动词也可变', rule: '遭受困扰', active: true },
+                  { title: '同形尊敬', example: `${v.forms.passive.text.slice(0, -1)}ます`, reading: '主语为长辈/客人', rule: '尊敬语用法', active: true },
+                ],
+                footer: '提示：一段动词「食べられる」同时兼任 可能・被动・尊敬，需结合助词（が vs に）与语境区分',
+              },
+            }),
+          },
+        ],
       },
       {
         slug: 'causative',
         chapterId: 'ch05',
         title: '使役与使役被动（させる・させられる）',
-        subtitle: '让某人做（使役）与被迫做（使役被动及口语缩略）',
-        verbIds: ['kaku', 'yomu', 'taberu', 'suru'],
+        subtitle: '让某人做（使役）、被迫做（使役被动及五段缩略 〜される）',
+        verbIds: ['kaku', 'yomu', 'hanasu', 'taberu', 'suru'],
         steps: [
           ...godanShiftSteps({
             formKey: 'causative',
@@ -1410,15 +1782,19 @@ export const CHAPTERS: Chapter[] = [
             title: '叠加组合：使役 + 被动 = 被迫做某事',
             paragraphs: [
               '把使役形「〜せる / 〜させる」继续变成被动形，就得到表示「被迫做某事」的<span class="inline-coral">使役被动形（〜させられる）</span>。',
-              '对于五段动词（除「す」结尾外），日常中极常使用缩略形：<span class="inline-coral">あ段 + される</span>（如 書かせられる → <span class="inline-coral">書かされる</span>），读起来轻快很多！',
+              '对于五段动词（<strong>「す」结尾除外</strong>），日常中极常使用缩略形：<span class="inline-coral">あ段 + される</span>（如 書かせられる → <span class="inline-coral">書かされる</span>），而「話す」等す结尾词必须用完整形 <span class="inline-jp">話させられる</span>！',
             ],
+            note: {
+              label: '避坑：切勿误用「さ入れ言葉」',
+              text: '五段动词单纯使役是「書かせる / 読ませる」，千万不要多加一个「さ」说成错句「書かさせる」！',
+            },
             activeLines: [3, 4],
             speakKey: 'causativePassive',
             buildFormula: (v) => [
               f([['kw', '使役形   '], ['op', '← '], ['plain', v.forms.causative.text]]),
               f([['kw', '再变被动 '], ['op', '← '], ['plain', '去掉末尾「る」+ られる']]),
               f([['kw', '完整形式 '], ['op', '← '], ['val', v.group === 'godan' && v.ending !== 'す' ? `${v.forms.causative.text.slice(0, -1)}られる` : v.forms.causativePassive.text]]),
-              f([['kw', '高频缩略 '], ['op', '← '], ['val', v.forms.causativePassive.text], ['com', `  // ${v.forms.causativePassive.reading}`]]),
+              f([['kw', '常用形式 '], ['op', '← '], ['val', v.forms.causativePassive.text], ['com', `  // ${v.forms.causativePassive.reading}`]]),
             ],
             buildBreakdown: (v) => [
               { key: '使役形', value: v.forms.causative.text },
@@ -1428,11 +1804,384 @@ export const CHAPTERS: Chapter[] = [
               mode: 'strip',
               badge: `两层叠加：使役 + 被动`,
               slots: [
-                { label: '使役基础', value: v.forms.causative.text, highlight: 'dark', raised: true },
-                { label: '+ 被动', value: 'られる', highlight: 'teal', raised: true },
-                { label: '使役被动', value: v.forms.causativePassive.text, highlight: 'coral', raised: true, pin: v.group === 'godan' && v.ending !== 'す' ? '口语缩略 〜される' : '标准形' },
+                { id: 'stem', label: '使役基础', value: v.forms.causative.text, highlight: 'dark', raised: true },
+                { id: 'suffix', label: '+ 被动', value: 'られる', highlight: 'teal', raised: true },
+                {
+                  id: 'result',
+                  label: '使役被动',
+                  value: v.forms.causativePassive.text,
+                  highlight: 'coral',
+                  raised: true,
+                  pin: v.group === 'godan' && v.ending !== 'す' ? '口语缩略 〜される' : '标准完整形',
+                },
               ],
               arrow: { from: 0, to: 2, label: '使役 → 被迫' },
+            }),
+          },
+        ],
+      },
+      {
+        slug: 'nai-te-forms',
+        chapterId: 'ch05',
+        title: '否定连接：「〜ないで」vs「〜なくて」与「〜ずに」',
+        subtitle: '区分“没做A就做了B”、“因为没A所以B”及书面否定「〜ずに（する→せずに）」',
+        verbIds: ['kaku', 'taberu', 'suru', 'kuru'],
+        steps: [
+          {
+            tag: '伴随否定',
+            title: '「〜ないで」：没做 A 的状态下做了 B / 请不要做',
+            paragraphs: [
+              '在<span class="inline-jp">ない形</span>后直接加<span class="inline-coral">で</span>，表示“在没有做 A 的状态下做了 B”（如「辞書を引かないで読む」不查词典直接读），也可表达「〜ないでください」（请不要…）。',
+            ],
+            activeLines: [1, 2],
+            speakKey: 'nai',
+            buildFormula: (v) => [
+              f([['kw', 'ない形 '], ['op', '← '], ['plain', v.forms.nai.text]]),
+              f([['kw', 'ないで '], ['op', '← '], ['val', `${v.forms.nai.text}で`], ['com', '  // 没做A而做B / 替代A做B']]),
+              f([['kw', 'なくて '], ['op', '← '], ['plain', `${v.forms.nai.text.slice(0, -1)}くて`], ['com', '  // 因为没A所以B']]),
+              f([['kw', 'ずに   '], ['op', '← '], ['plain', v.id === 'suru' ? 'せずに' : `${v.forms.nai.text.slice(0, -2)}ずに`], ['com', '  // 书面体：不…而…']]),
+            ],
+            buildBreakdown: (v) => [
+              { key: 'ない形', value: v.forms.nai.text },
+              { key: '伴随/请求', value: `${v.forms.nai.text}で`, highlight: true },
+              { key: '原因/并列', value: `${v.forms.nai.text.slice(0, -1)}くて` },
+            ],
+            buildStage: (v) => ({
+              mode: 'strip',
+              badge: `伴随否定：${v.forms.nai.text}で`,
+              slots: [
+                { id: 'stem', label: 'ない形', value: v.forms.nai.text, highlight: 'dark', raised: true },
+                { id: 'suffix', label: '+ で', value: 'で', highlight: 'teal', raised: true },
+                { id: 'result', label: 'ないで', value: `${v.forms.nai.text}で`, highlight: 'coral', raised: true, pin: '不…而…' },
+              ],
+              arrow: { from: 0, to: 2, label: 'ない + で' },
+            }),
+          },
+          {
+            tag: '原因与书面',
+            title: '「〜なくて」表原因，书面体「〜ずに」（注意 する→せずに）',
+            paragraphs: [
+              '把「ない」末尾的「い」换成<span class="inline-coral">くて</span>（<span class="inline-jp">書かなくて</span>），通常表示<strong>因果理由</strong>（因为没写…所以…）或必须结构（<span class="inline-jp">〜なくてはいけない</span>）。',
+              '而在文章与正式场合，常用「ない形词干 + <span class="inline-coral">ず（に）</span>」替代「〜ないで」：五段・一段・カ变直接去「ない」接「ずに」（<span class="inline-jp">書かずに / 来ずに</span>），唯一大特例是<span class="inline-coral">する → せず（に）</span>！',
+            ],
+            activeLines: [3, 4],
+            speakKey: 'nai',
+            buildFormula: (v) => [
+              f([['kw', 'ない形 '], ['op', '← '], ['plain', v.forms.nai.text]]),
+              f([['kw', 'ないで '], ['op', '← '], ['plain', `${v.forms.nai.text}で`]]),
+              f([['kw', 'なくて '], ['op', '← '], ['val', `${v.forms.nai.text.slice(0, -1)}くて`], ['com', '  // 原因理由']]),
+              f([['kw', 'ずに   '], ['op', '← '], ['val', v.id === 'suru' ? 'せずに' : `${v.forms.nai.text.slice(0, -2)}ずに`], ['com', v.id === 'suru' ? '  // 注意：する特例变为 せずに！' : '  // 去ない + ずに']]),
+            ],
+            buildBreakdown: (v) => [
+              { key: '原因「なくて」', value: `${v.forms.nai.text.slice(0, -1)}くて`, highlight: true },
+              {
+                key: '书面「ずに」',
+                sub: v.id === 'suru' ? 'サ变特例' : '去ない + ずに',
+                value: v.id === 'suru' ? 'せずに' : `${v.forms.nai.text.slice(0, -2)}ずに`,
+                highlight: true,
+              },
+            ],
+            buildStage: (v) => ({
+              mode: 'classify',
+              badge: '三种否定连接对比',
+              classify: {
+                cards: [
+                  { title: '〜ないで', example: `${v.forms.nai.text}で`, reading: '口语/日常', rule: '没做A而做B', active: true },
+                  { title: '〜なくて', example: `${v.forms.nai.text.slice(0, -1)}くて`, reading: '因果/状态', rule: '因为没A所以…', active: true },
+                  {
+                    title: '〜ずに',
+                    example: v.id === 'suru' ? 'せずに' : `${v.forms.nai.text.slice(0, -2)}ずに`,
+                    reading: v.id === 'suru' ? 'する 唯一特例' : '去ない + ずに',
+                    rule: '正式书面伴随',
+                    active: true,
+                  },
+                ],
+              },
+            }),
+          },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'ch06',
+    number: '06',
+    title: '口语缩约・敬语特例・词法',
+    lessons: [
+      {
+        slug: 'colloquial-contractions',
+        chapterId: 'ch06',
+        title: '口语高频「て形」缩约音便',
+        subtitle: '〜てる / 〜ちゃう・じゃう / 〜とく・どく / 〜ちゃ・じゃ',
+        verbIds: ['kaku', 'yomu', 'taberu', 'suru'],
+        steps: [
+          {
+            tag: '进行与准备',
+            title: '「〜ている → 〜てる」与「〜ておく → 〜とく」',
+            paragraphs: [
+              '日常日剧与对话中，て形后接补助动词时经常发生音节脱落与融合：最常见的是省略「い」，将<span class="inline-coral">〜ている / 〜でいる</span>缩读为<span class="inline-coral">〜てる / 〜でる</span>（如 <span class="inline-jp">書いている → 書いてる</span>）。',
+              '表示提前准备的<span class="inline-jp">〜ておく / 〜でおく</span>则会融合为<span class="inline-coral">〜とく / 〜どく</span>（<span class="inline-jp">読んでおく → 読んどく</span>），并且它本身按五段か行继续变形（如 <span class="inline-jp">書いといて</span>）。',
+            ],
+            activeLines: [1, 2],
+            speakKey: 'te',
+            buildFormula: (v) => {
+              const te = v.forms.te.text;
+              const isVoiced = te.endsWith('で');
+              return [
+                f([['kw', 'ている '], ['op', '→ '], ['val', `${te}る`], ['com', '  // 省略「い」']]),
+                f([['kw', 'ておく '], ['op', '→ '], ['val', `${te.slice(0, -1)}${isVoiced ? 'どく' : 'とく'}`], ['com', '  // てお→と / でお→ど']]),
+                f([['kw', 'てしまう'], ['op', '→ '], ['plain', `${te.slice(0, -1)}${isVoiced ? 'じゃう' : 'ちゃう'}`]]),
+                f([['kw', 'ては   '], ['op', '→ '], ['plain', `${te.slice(0, -1)}${isVoiced ? 'じゃ' : 'ちゃ'}`]]),
+              ];
+            },
+            buildBreakdown: (v) => {
+              const te = v.forms.te.text;
+              const isVoiced = te.endsWith('で');
+              return [
+                { key: 'て形基础', value: te },
+                { key: '正在进行缩约', value: `${te}る`, highlight: true },
+                { key: '事先准备缩约', value: `${te.slice(0, -1)}${isVoiced ? 'どく' : 'とく'}`, highlight: true },
+              ];
+            },
+            buildStage: (v) => {
+              const te = v.forms.te.text;
+              const isVoiced = te.endsWith('で');
+              return {
+                mode: 'strip',
+                badge: `口语缩约：${te}る / ${te.slice(0, -1)}${isVoiced ? 'どく' : 'とく'}`,
+                slots: [
+                  { id: 'stem', label: 'て形', value: te, highlight: 'dark', raised: true },
+                  { id: 'suffix', label: '缩约てる', value: `${te}る`, highlight: 'coral', raised: true, pin: '省略「い」' },
+                  {
+                    id: 'result',
+                    label: '缩约とく',
+                    value: `${te.slice(0, -1)}${isVoiced ? 'どく' : 'とく'}`,
+                    highlight: 'teal',
+                    raised: true,
+                    pin: isVoiced ? '浊音保持 どく' : 'てお → と',
+                  },
+                ],
+              };
+            },
+          },
+          {
+            tag: '完了与禁戒',
+            title: '「〜てしまう → 〜ちゃう / じゃう」与「〜ては → 〜ちゃ / じゃ」',
+            paragraphs: [
+              '表示遗憾或动作彻底完成的<span class="inline-jp">〜てしまう</span>在口语中缩略为<span class="inline-coral">〜ちゃう</span>；当「て形」带浊音（如 読んで）时，必须同步浊化为<span class="inline-coral">〜じゃう</span>（<span class="inline-jp">読んじゃう</span>）！',
+              '同样地，<span class="inline-jp">〜ては（だめ）</span>缩为<span class="inline-coral">〜ちゃ / 〜じゃ</span>（如 <span class="inline-jp">書いちゃだめ</span> / <span class="inline-jp">飲んじゃだめ</span>）。注意「〜ちゃう / じゃう」之后按五段わ行变形（过去式 <span class="inline-jp">〜ちゃった</span>）。',
+            ],
+            activeLines: [3, 4],
+            speakKey: 'te',
+            buildFormula: (v) => {
+              const te = v.forms.te.text;
+              const isVoiced = te.endsWith('で');
+              const chau = `${te.slice(0, -1)}${isVoiced ? 'じゃう' : 'ちゃう'}`;
+              return [
+                f([['kw', '原形    '], ['op', '← '], ['plain', `${te}しまう`]]),
+                f([['kw', '口语缩约'], ['op', '← '], ['val', chau], ['com', isVoiced ? '  // でしまう → じゃう' : '  // てしまう → ちゃう']]),
+                f([['kw', '过去式  '], ['op', '← '], ['val', `${chau.slice(0, -1)}った`], ['com', '  // 按五段わ行变']]),
+                f([['kw', 'ては    '], ['op', '← '], ['val', `${te.slice(0, -1)}${isVoiced ? 'じゃ' : 'ちゃ'}`], ['com', '  // 例：〜ちゃだめ']]),
+              ];
+            },
+            buildBreakdown: (v) => {
+              const te = v.forms.te.text;
+              const isVoiced = te.endsWith('で');
+              const chau = `${te.slice(0, -1)}${isVoiced ? 'じゃう' : 'ちゃう'}`;
+              return [
+                { key: '〜てしまう缩约', value: chau, highlight: true },
+                { key: '过去完成缩约', value: `${chau.slice(0, -1)}った` },
+                { key: '〜ては缩约', value: `${te.slice(0, -1)}${isVoiced ? 'じゃ' : 'ちゃ'}` },
+              ];
+            },
+            buildStage: (v) => {
+              const te = v.forms.te.text;
+              const isVoiced = te.endsWith('で');
+              return {
+                mode: 'matrix',
+                badge: 'て形四大口语缩约对照',
+                matrix: {
+                  title: isVoiced ? '浊音て形（〜で）触发全系列浊化缩约' : '清音て形（〜て）对应的口语缩约',
+                  tiles: [
+                    { endings: '〜ている', target: `${te}る`, example: `${te}いる → ${te}る`, active: true, tag: '进行' },
+                    { endings: '〜ておく', target: `${te.slice(0, -1)}${isVoiced ? 'どく' : 'とく'}`, example: `${te}おく`, active: true, tag: '事先' },
+                    { endings: '〜てしまう', target: `${te.slice(0, -1)}${isVoiced ? 'じゃう' : 'ちゃう'}`, example: `过去：〜${isVoiced ? 'じゃった' : 'ちゃった'}`, active: true, tag: '完了' },
+                    { endings: '〜ては', target: `${te.slice(0, -1)}${isVoiced ? 'じゃ' : 'ちゃ'}`, example: '〜ちゃだめ / いけない', active: true, tag: '禁止条件' },
+                  ],
+                },
+              };
+            },
+          },
+        ],
+      },
+      {
+        slug: 'keigo-verbs',
+        chapterId: 'ch06',
+        title: '敬语动词的特殊活用',
+        subtitle: '尊他五段特例（いらっしゃる・くださる等）与尊敬/自谦核心替换',
+        verbIds: ['irassharu', 'taberu', 'miru', 'suru'],
+        steps: [
+          {
+            tag: '尊他五段特例',
+            title: '「いらっしゃいます / ください」：ます形与命令形的「り/れ → い」',
+            paragraphs: [
+              '敬语中有 5 个特殊的ら行五段动词：<span class="inline-coral">いらっしゃる</span>（在/来/去）、<span class="inline-coral">おっしゃる</span>（说）、<span class="inline-coral">くださる</span>（给）、<span class="inline-coral">なさる</span>（做）、<span class="inline-coral">ござる</span>（有/是）。',
+              '它们变<strong>ます形</strong>与<strong>命令形</strong>时会脱落「r」音变成<span class="inline-coral">い</span>：如 <span class="inline-jp">いらっしゃいます</span>（非いらっしゃります）、<span class="inline-jp">ください</span>（非くだされ）。但其余ない形/て形仍按标准ら行五段变（<span class="inline-jp">いらっしゃらない / いらっしゃって</span>）。',
+            ],
+            note: {
+              label: '「ござる」注意',
+              text: '「ござる」在现代日语中几乎只用礼貌形「ございます / ございません（没有）」，不使用命令形与简体否定。',
+            },
+            activeLines: [1, 2, 3],
+            speakKey: 'masu',
+            buildFormula: () => [
+              f([['kw', 'いらっしゃる'], ['op', '→ '], ['val', 'いらっしゃいます / いらっしゃい'], ['com', '  // 掉 r 变 い']]),
+              f([['kw', 'おっしゃる  '], ['op', '→ '], ['val', 'おっしゃいます / おっしゃい']]),
+              f([['kw', 'くださる    '], ['op', '→ '], ['val', 'くださいます / ください']]),
+              f([['kw', 'なさる      '], ['op', '→ '], ['val', 'なさいます / なさい']]),
+            ],
+            buildBreakdown: () => [
+              { key: '特殊ます形', value: '〜います（非 〜ります）', highlight: true },
+              { key: '特殊命令形', value: '〜い（非 〜れ）', highlight: true },
+              { key: 'ない / て形', value: '按常规ら行五段（〜らない / 〜って）' },
+            ],
+            buildStage: () => ({
+              mode: 'matrix',
+              badge: '五大尊他五段动词特例',
+              matrix: {
+                title: 'ます形与命令形一律发生「r 音脱落 → い」',
+                tiles: [
+                  { endings: 'いらっしゃる', target: 'いらっしゃいます', example: '命令：いらっしゃい', active: true, tag: '在/来/去' },
+                  { endings: 'おっしゃる', target: 'おっしゃいます', example: '命令：おっしゃい', active: true, tag: '说' },
+                  { endings: 'くださる', target: 'くださいます', example: '命令：ください', active: true, tag: '给' },
+                  { endings: 'なさる', target: 'なさいます', example: '命令：なさい', active: true, tag: '做' },
+                ],
+              },
+            }),
+          },
+          {
+            tag: '尊敬与自谦',
+            title: '高频动词的尊敬语・谦让语替换表',
+            paragraphs: [
+              '在商务或正式场景中，高频基础动词往往直接用特定敬语词替换，而不是机械加「〜れる」：',
+              '例如「吃/喝」尊敬为<span class="inline-coral">召し上がる</span>、自谦为<span class="inline-coral">いただく</span>；「看」尊敬为<span class="inline-coral">ご覧になる</span>、自谦为<span class="inline-coral">拝見する</span>；「做」尊敬为<span class="inline-coral">なさる</span>、自谦为<span class="inline-coral">いたす</span>。',
+            ],
+            activeLines: [1, 2, 3, 4],
+            speakKey: 'dict',
+            buildFormula: () => [
+              f([['kw', '行く・来る・いる'], ['op', '→ '], ['val', '尊敬：いらっしゃる / 自谦：参る・おる']]),
+              f([['kw', '食べる・飲む    '], ['op', '→ '], ['val', '尊敬：召し上がる / 自谦：いただく']]),
+              f([['kw', '見る            '], ['op', '→ '], ['val', '尊敬：ご覧になる / 自谦：拝見する']]),
+              f([['kw', 'する            '], ['op', '→ '], ['val', '尊敬：なさる / 自谦：いたす']]),
+            ],
+            buildBreakdown: () => [
+              { key: '尊敬语（抬高对方）', value: 'いらっしゃる / 召し上がる / なさる', highlight: true },
+              { key: '谦让语（放低自己）', value: '参る / いただく / いたす', highlight: true },
+            ],
+            buildStage: (v) => ({
+              mode: 'classify',
+              badge: '商务核心敬语替换',
+              classify: {
+                cards: [
+                  {
+                    title: '一般原形',
+                    example: v.id === 'irassharu' ? '行く/来る/いる' : v.kanji,
+                    reading: '对等/日常体',
+                    rule: '基础表达',
+                    active: false,
+                  },
+                  {
+                    title: '尊敬语 (对方)',
+                    example: v.id === 'taberu' ? '召し上がる' : v.id === 'miru' ? 'ご覧になる' : v.id === 'suru' ? 'なさる' : 'いらっしゃる',
+                    reading: '主语是客户/老师',
+                    rule: '抬高对方动作',
+                    active: true,
+                  },
+                  {
+                    title: '谦让语 (自己)',
+                    example: v.id === 'taberu' ? 'いただく' : v.id === 'miru' ? '拝見する' : v.id === 'suru' ? 'いたす' : '参る / おる',
+                    reading: '主语是自己/己方',
+                    rule: '谦逊自称',
+                    active: true,
+                  },
+                ],
+              },
+            }),
+          },
+        ],
+      },
+      {
+        slug: 'transitivity-compound',
+        chapterId: 'ch06',
+        title: '复合サ变与自他动词规律',
+        subtitle: '「名词+する」、一字「〜じる」上一段，以及自他动词如何决定活用分类',
+        verbIds: ['benkyou', 'suru', 'taberu'],
+        steps: [
+          {
+            tag: '复合サ变',
+            title: '「名词 + する」与「〜じる」词尾辨析',
+            paragraphs: [
+              '日语中大量动作名词（<span class="inline-coral">勉強する</span>、案内する、コピーする）直接套用「する」的全部活用（<span class="inline-jp">勉強します / 勉強できる / 勉強される</span>）。',
+              '但要注意一类「单汉字 + じる」动词（如 <span class="inline-coral">信じる</span>、感じる、演じる）：它们在现代日语中属于<span class="inline-coral">上一段动词</span>（<span class="inline-jp">信じない / 信じて / 信じられる</span>），只有极少书面语仍保留「信ずる」这类サ変古形。',
+            ],
+            activeLines: [1, 2, 3],
+            speakKey: 'dict',
+            buildFormula: (v) => [
+              f([['kw', '复合サ変'], ['op', '← '], ['val', '勉強 + する'], ['com', '  // 全套复用 する 活用']]),
+              f([['kw', '可能形  '], ['op', '← '], ['val', v.id === 'benkyou' ? '勉強できる' : v.forms.potential.text], ['com', '  // する → できる']]),
+              f([['kw', '〜じる  '], ['op', '← '], ['val', '信じる (上一段)'], ['com', '  // 信じない / 信じて']]),
+            ],
+            buildBreakdown: (v) => [
+              { key: '示例动词', value: v.kanji },
+              { key: 'ます / ない', value: `${v.forms.masu.text} / ${v.forms.nai.text}` },
+              { key: '可能形', value: v.forms.potential.text, highlight: true },
+            ],
+            buildStage: (v) => ({
+              mode: 'strip',
+              badge: `复合サ変：${v.kanji}`,
+              slots: [
+                { id: 'stem', label: '动作名词', value: v.stem || '—', highlight: 'dark', raised: true },
+                { id: 'suffix', label: '接续サ变', value: 'する', highlight: 'teal', raised: true, pin: '套用する变化' },
+                { id: 'result', label: '可能形示例', value: v.forms.potential.text, highlight: 'coral', raised: true },
+              ],
+              arrow: { from: 0, to: 2, label: '整体按サ変变' },
+            }),
+          },
+          {
+            tag: '自他动词配对',
+            title: '自他动词词尾规律：直接决定五段还是一段！',
+            paragraphs: [
+              '很多汉字同时有一对<strong>自动词</strong>（状态变化，配助词 が）和<strong>他动词</strong>（人为操作，配助词 を），它们的词尾配对往往直接决定了活用分类：',
+              '例如 <span class="inline-coral">〜ある(五段自动) ↔ 〜える(一段他动)</span>（始まる ↔ 始める）；<span class="inline-coral">〜いる(一段自动) ↔ 〜おす/あす(五段他动)</span>（落ちる ↔ 落とす）；<span class="inline-coral">開く(あく·五段自动) ↔ 開ける(あける·一段他动)</span>。分清自他，就不会选错五段/一段规则！',
+            ],
+            note: {
+              label: '结果状态搭配',
+              text: '描述事物自然处于某种状态用「自动词 + ている」（窓が開いている）；强调“有人刻意留下的状态”用「他动词 + てある」（窓が開けてある）。',
+            },
+            activeLines: [1, 2, 3, 4],
+            speakKey: 'dict',
+            buildFormula: () => [
+              f([['kw', '−ar / −e '], ['op', '→ '], ['val', '始まる(五段自动) ↔ 始める(一段他动)']]),
+              f([['kw', '−i / −os '], ['op', '→ '], ['val', '落ちる(上一段自动) ↔ 落とす(五段他动)']]),
+              f([['kw', '−u / −er '], ['op', '→ '], ['val', '開く(五段自动) ↔ 開ける(一段他动)']]),
+              f([['kw', '状态对比 '], ['op', '→ '], ['plain', '自動+ている（开着） vs 他動+てある（特意开好）']]),
+            ],
+            buildBreakdown: () => [
+              { key: '自动词 + ている', value: '客观自然状态（窓が開いている）', highlight: true },
+              { key: '他动词 + てある', value: '人为刻意准备（窓が開けてある）', highlight: true },
+            ],
+            buildStage: () => ({
+              mode: 'matrix',
+              badge: '高频自他动词与活用分类对应',
+              matrix: {
+                title: '词尾结构直接决定「五段」还是「一段」',
+                tiles: [
+                  { endings: '始まる vs 始める', target: '五段 ↔ 下一段', example: '始まって / 始めて', active: true, tag: '〜ある / 〜える' },
+                  { endings: '集まる vs 集める', target: '五段 ↔ 下一段', example: '集まらない / 集めない', active: true, tag: '〜ある / 〜える' },
+                  { endings: '落ちる vs 落とす', target: '上一段 ↔ 五段', example: '落ちて / 落として', active: true, tag: '〜いる / 〜おす' },
+                  { endings: '開く vs 開ける', target: '五段 ↔ 下一段', example: '開いている / 開けてある', active: true, tag: '状态搭配' },
+                ],
+              },
             }),
           },
         ],
