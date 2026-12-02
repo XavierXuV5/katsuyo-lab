@@ -11,6 +11,13 @@ import {
   renderFinderResults,
   type PracticeQuestion,
 } from './components/modals';
+import {
+  GOJUON_ROWS_DATA,
+  renderGojuonPageHtml,
+  type GojuonFilter,
+  type GojuonViewState,
+  type KanaScriptMode,
+} from './components/gojuonPage';
 import type { FormulaLine, Lang, Theme } from './types';
 
 /* ==========================================================================
@@ -21,6 +28,7 @@ const STORAGE_THEME = 'katsuyo_theme_v1';
 const STORAGE_LANG = 'katsuyo_lang_v1';
 
 interface AppState {
+  activePage: 'learn' | 'gojuon';
   lessonSlug: string;
   stepIndex: number; // 0-indexed
   verbId: string;
@@ -30,6 +38,7 @@ interface AppState {
   completedSlugs: Set<string>;
   sidebarOpen: boolean;
   lastNavDir: 'forward' | 'back';
+  gojuon: GojuonViewState;
   practice: {
     question: PracticeQuestion;
     answered: string | null;
@@ -56,21 +65,25 @@ function saveCompleted(set: Set<string>): void {
   }
 }
 
-function parseHash(): { slug: string; stepIndex: number } {
+function parseHash(): { page: 'learn' | 'gojuon'; slug: string; stepIndex: number } {
   const hash = window.location.hash.replace(/^#\/?/, '');
+  if (hash === 'gojuon') {
+    return { page: 'gojuon', slug: ALL_LESSONS[0].slug, stepIndex: 0 };
+  }
   const [rawSlug, rawStep] = hash.split('/');
   const { lesson } = findLesson(rawSlug || ALL_LESSONS[0].slug);
   const parsed = Number.parseInt(rawStep || '1', 10);
   const clampedStep = Number.isFinite(parsed)
     ? Math.max(0, Math.min(lesson.steps.length - 1, parsed - 1))
     : 0;
-  return { slug: lesson.slug, stepIndex: clampedStep };
+  return { page: 'learn', slug: lesson.slug, stepIndex: clampedStep };
 }
 
 const initialRoute = parseHash();
 const initialLessonInfo = findLesson(initialRoute.slug);
 
 const state: AppState = {
+  activePage: initialRoute.page,
   lessonSlug: initialLessonInfo.lesson.slug,
   stepIndex: initialRoute.stepIndex,
   verbId: initialLessonInfo.lesson.verbIds[0],
@@ -80,6 +93,12 @@ const state: AppState = {
   completedSlugs: loadCompleted(),
   sidebarOpen: false,
   lastNavDir: 'forward',
+  gojuon: {
+    filter: 'seion',
+    script: 'both',
+    selectedRowId: 'ka',
+    selectedCol: 2,
+  },
   practice: {
     question: createPracticeQuestion(),
     answered: null,
@@ -100,6 +119,7 @@ const ICONS = {
     <path d="M3 16.5L12 21L21 16.5" stroke="#f8fafc" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" opacity="0.7"/>
   </svg>`,
   learn: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg>`,
+  gojuon: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M3 15h18M9 3v18M15 3v18"/></svg>`,
   practice: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg>`,
   chart: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="3" y1="9" x2="21" y2="9"/><line x1="9" y1="21" x2="9" y2="9"/></svg>`,
   challenge: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"/><path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"/><path d="M4 22h16"/><path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22"/><path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22"/><path d="M18 2H6v7a6 6 0 0 0 12 0V2Z"/></svg>`,
@@ -204,14 +224,22 @@ function markCurrentIfLast(): void {
 }
 
 function syncHash(): void {
-  const target = `#/${state.lessonSlug}/${state.stepIndex + 1}`;
+  const target = state.activePage === 'gojuon' ? '#/gojuon' : `#/${state.lessonSlug}/${state.stepIndex + 1}`;
   if (window.location.hash !== target) {
     history.replaceState(null, '', target);
   }
 }
 
+function switchPage(page: 'learn' | 'gojuon'): void {
+  state.activePage = page;
+  state.sidebarOpen = false;
+  syncHash();
+  renderAll();
+}
+
 function navigateToLesson(slug: string, stepIndex = 0): void {
   const info = findLesson(slug);
+  state.activePage = 'learn';
   state.lessonSlug = info.lesson.slug;
   state.stepIndex = Math.max(0, Math.min(info.lesson.steps.length - 1, stepIndex));
   if (!info.lesson.verbIds.includes(state.verbId)) {
@@ -269,7 +297,8 @@ function mountShell(): void {
             <span class="brand__word">Katsuyo <mark class="brand__mark">${t.brandSub}</mark></span>
           </a>
           <nav class="nav" aria-label="Primary">
-            <a class="nav__item is-active" href="#/${state.lessonSlug}/${state.stepIndex + 1}">${ICONS.learn}<span data-i18n="navLearn">${t.navLearn}</span></a>
+            <button class="nav__item ${state.activePage === 'learn' ? 'is-active' : ''}" type="button" id="navLearnBtn">${ICONS.learn}<span data-i18n="navLearn">${t.navLearn}</span></button>
+            <button class="nav__item ${state.activePage === 'gojuon' ? 'is-active' : ''}" type="button" id="navGojuonBtn">${ICONS.gojuon}<span data-i18n="navGojuon">${t.navGojuon}</span></button>
             <button class="nav__item" type="button" id="openPracticeBtn">${ICONS.practice}<span data-i18n="navPractice">${t.navPractice}</span></button>
             <button class="nav__item" type="button" id="openChartBtn">${ICONS.chart}<span data-i18n="navChart">${t.navChart}</span></button>
             <button class="nav__item" type="button" id="challengeBtn">${ICONS.challenge}<span data-i18n="navChallenge">${t.navChallenge}</span></button>
@@ -376,6 +405,8 @@ function mountShell(): void {
           </section>
         </aside>
       </div>
+
+      <div class="gojuon-view is-hidden" id="gojuonView"></div>
     </div>
 
     <div class="drawer-scrim" id="drawerScrim"></div>
@@ -574,10 +605,25 @@ function renderLessonContent(): void {
   renderSidebar();
 }
 
+function renderGojuonView(): void {
+  const container = document.getElementById('gojuonView')!;
+  container.innerHTML = renderGojuonPageHtml(state.gojuon, ICONS.speaker);
+}
+
 function renderAll(): void {
-  renderSidebar();
-  renderLessonHeaderAndVerbs();
-  renderLessonContent();
+  const isGojuon = state.activePage === 'gojuon';
+  document.querySelector('.workspace')!.classList.toggle('is-hidden', isGojuon);
+  document.getElementById('gojuonView')!.classList.toggle('is-hidden', !isGojuon);
+  document.getElementById('navLearnBtn')!.classList.toggle('is-active', !isGojuon);
+  document.getElementById('navGojuonBtn')!.classList.toggle('is-active', isGojuon);
+
+  if (isGojuon) {
+    renderGojuonView();
+  } else {
+    renderSidebar();
+    renderLessonHeaderAndVerbs();
+    renderLessonContent();
+  }
 }
 
 function applyUiLanguage(): void {
@@ -747,6 +793,62 @@ function bindEvents(): void {
   });
   document.addEventListener('click', () => langPopover.classList.remove('is-open'));
 
+  // Topbar primary view switchers
+  document.getElementById('brandLink')!.addEventListener('click', (e) => {
+    e.preventDefault();
+    navigateToLesson(ALL_LESSONS[0].slug, 0);
+  });
+  document.getElementById('navLearnBtn')!.addEventListener('click', () => {
+    switchPage('learn');
+  });
+  document.getElementById('navGojuonBtn')!.addEventListener('click', () => {
+    switchPage('gojuon');
+  });
+
+  // Gojuon axis page interactions
+  document.getElementById('gojuonView')!.addEventListener('click', (e) => {
+    const target = e.target as HTMLElement;
+
+    const filterBtn = target.closest<HTMLElement>('[data-gx-filter]');
+    if (filterBtn) {
+      state.gojuon.filter = filterBtn.dataset.gxFilter as GojuonFilter;
+      renderGojuonView();
+      return;
+    }
+
+    const scriptBtn = target.closest<HTMLElement>('[data-gx-script]');
+    if (scriptBtn) {
+      state.gojuon.script = scriptBtn.dataset.gxScript as KanaScriptMode;
+      renderGojuonView();
+      return;
+    }
+
+    const cellBtn = target.closest<HTMLElement>('[data-gx-row]');
+    if (cellBtn) {
+      const rowId = cellBtn.dataset.gxRow!;
+      const colIdx = Number.parseInt(cellBtn.dataset.gxCol!, 10);
+      state.gojuon.selectedRowId = rowId;
+      state.gojuon.selectedCol = colIdx;
+      const row = GOJUON_ROWS_DATA.find((r) => r.id === rowId);
+      const cell = row?.cells[colIdx];
+      renderGojuonView();
+      if (cell) speakJapanese(cell.hira);
+      return;
+    }
+
+    const speakKanaBtn = target.closest<HTMLElement>('[data-gx-speak-kana]');
+    if (speakKanaBtn) {
+      speakJapanese(speakKanaBtn.dataset.gxSpeakKana!, speakKanaBtn);
+      return;
+    }
+
+    if (target.closest('#gxSpeakBtn')) {
+      const row = GOJUON_ROWS_DATA.find((r) => r.id === state.gojuon.selectedRowId);
+      const cell = row?.cells[state.gojuon.selectedCol] ?? row?.cells.find((x) => x !== null);
+      if (cell) speakJapanese(cell.hira, target.closest('#gxSpeakBtn') as HTMLElement);
+    }
+  });
+
   // Topbar modals & toast
   document.getElementById('challengeBtn')!.addEventListener('click', () => {
     showToast(UI_STRINGS[state.lang].toastChallenge);
@@ -823,18 +925,22 @@ function bindEvents(): void {
       return;
     }
     if (document.querySelector('.modal-backdrop.is-open')) return;
-    if (e.key === 'ArrowLeft') {
-      e.preventDefault();
-      goStep(-1);
-    } else if (e.key === 'ArrowRight') {
-      e.preventDefault();
-      goStep(1);
+    if (state.activePage === 'learn') {
+      if (e.key === 'ArrowLeft') {
+        e.preventDefault();
+        goStep(-1);
+      } else if (e.key === 'ArrowRight') {
+        e.preventDefault();
+        goStep(1);
+      }
     }
   });
 
   window.addEventListener('hashchange', () => {
     const route = parseHash();
-    if (route.slug !== state.lessonSlug || route.stepIndex !== state.stepIndex) {
+    if (route.page === 'gojuon') {
+      if (state.activePage !== 'gojuon') switchPage('gojuon');
+    } else if (state.activePage !== 'learn' || route.slug !== state.lessonSlug || route.stepIndex !== state.stepIndex) {
       navigateToLesson(route.slug, route.stepIndex);
     }
   });

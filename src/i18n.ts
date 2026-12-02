@@ -3,6 +3,7 @@ import type { Lang } from './types';
 export interface UiStrings {
   brandSub: string;
   navLearn: string;
+  navGojuon: string;
   navPractice: string;
   navChart: string;
   navChallenge: string;
@@ -37,6 +38,7 @@ export const UI_STRINGS: Record<Lang, UiStrings> = {
   zh: {
     brandSub: 'Lab',
     navLearn: '学习',
+    navGojuon: '五十音表',
     navPractice: '练习',
     navChart: '活用表',
     navChallenge: '挑战',
@@ -69,6 +71,7 @@ export const UI_STRINGS: Record<Lang, UiStrings> = {
   ja: {
     brandSub: 'Lab',
     navLearn: '学ぶ',
+    navGojuon: '五十音図',
     navPractice: '練習',
     navChart: '活用表',
     navChallenge: 'チャレンジ',
