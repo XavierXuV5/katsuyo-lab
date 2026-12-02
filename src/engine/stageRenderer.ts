@@ -992,31 +992,34 @@ function renderMatrixMode(svg: SVGSVGElement, state: StageState): void {
 }
 
 export function renderStageSvg(svg: SVGSVGElement, state: StageState): void {
-  svg.replaceChildren();
-  svg.setAttribute('viewBox', '0 0 760 400');
-  svg.appendChild(buildSharedDefs());
+  if (!svg.getAttribute('viewBox')) {
+    svg.setAttribute('viewBox', '0 0 760 400');
+  }
+  if (!svg.querySelector('defs')) {
+    svg.appendChild(buildSharedDefs());
+  }
 
-  if (state.mode === 'strip') {
-    renderStripMode(svg, state);
-  } else if (state.mode === 'gojuon') {
-    renderGojuonMode(svg, state);
-  } else if (state.mode === 'classify') {
-    renderClassifyMode(svg, state);
+  let content = svg.querySelector('#stageContent') as SVGGElement | null;
+  if (!content) {
+    content = el('g', { id: 'stageContent' });
+    svg.appendChild(content);
   } else {
-    renderMatrixMode(svg, state);
+    content.replaceChildren();
+  }
+
+  const target = content as unknown as SVGSVGElement;
+  if (state.mode === 'strip') {
+    renderStripMode(target, state);
+  } else if (state.mode === 'gojuon') {
+    renderGojuonMode(target, state);
+  } else if (state.mode === 'classify') {
+    renderClassifyMode(target, state);
+  } else {
+    renderMatrixMode(target, state);
   }
 }
 
-/** Generates the subtle isometric background grid SVG matching Algo Lab */
+/** Background grid is now rendered via zero-DOM CSS gradients in layout.css */
 export function buildStageGridMarkup(): string {
-  const lines: string[] = [];
-  const step = 36;
-  for (let i = -12; i <= 32; i++) {
-    const x1 = i * step;
-    lines.push(`<line x1="${x1}" y1="0" x2="${x1 + 700}" y2="404" />`);
-    lines.push(`<line x1="${x1}" y1="404" x2="${x1 + 700}" y2="0" />`);
-  }
-  return `<svg class="stage-grid" viewBox="0 0 900 404" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
-    <g stroke="var(--grid-line)" stroke-width="1" opacity="0.65">${lines.join('')}</g>
-  </svg>`;
+  return '';
 }

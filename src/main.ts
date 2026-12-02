@@ -4,7 +4,7 @@ import './styles/stage.css';
 
 import { ALL_LESSONS, CHAPTERS, findLesson, getVerb } from './data/curriculum';
 import { UI_STRINGS } from './i18n';
-import { buildStageGridMarkup, renderStageSvg } from './engine/stageRenderer';
+import { renderStageSvg } from './engine/stageRenderer';
 import {
   createPracticeQuestion,
   renderCheatSheetBody,
@@ -215,12 +215,14 @@ function speakJapanese(text: string, btn?: HTMLElement | null): void {
 /* ==========================================================================
    Navigation & State Updates
    ========================================================================== */
-function markCurrentIfLast(): void {
+function markCurrentIfLast(): boolean {
   const { lesson } = findLesson(state.lessonSlug);
-  if (state.stepIndex === lesson.steps.length - 1) {
+  if (state.stepIndex === lesson.steps.length - 1 && !state.completedSlugs.has(lesson.slug)) {
     state.completedSlugs.add(lesson.slug);
     saveCompleted(state.completedSlugs);
+    return true;
   }
+  return false;
 }
 
 function syncHash(): void {
@@ -259,9 +261,9 @@ function goStep(delta: number): void {
   if (next >= 0 && next < info.lesson.steps.length) {
     state.lastNavDir = delta >= 0 ? 'forward' : 'back';
     state.stepIndex = next;
-    markCurrentIfLast();
+    const newlyDone = markCurrentIfLast();
     syncHash();
-    renderLessonContent();
+    renderLessonContent(newlyDone);
   } else if (delta > 0) {
     const flatIdx = ALL_LESSONS.findIndex((l) => l.slug === info.lesson.slug);
     if (flatIdx !== -1 && flatIdx + 1 < ALL_LESSONS.length) {
@@ -275,9 +277,9 @@ function jumpToStep(idx: number): void {
   if (idx < 0 || idx >= info.lesson.steps.length || idx === state.stepIndex) return;
   state.lastNavDir = idx > state.stepIndex ? 'forward' : 'back';
   state.stepIndex = idx;
-  markCurrentIfLast();
+  const newlyDone = markCurrentIfLast();
   syncHash();
-  renderLessonContent();
+  renderLessonContent(newlyDone);
 }
 
 /* ==========================================================================
@@ -347,7 +349,6 @@ function mountShell(): void {
           </div>
 
           <section class="panel system-view">
-            ${buildStageGridMarkup()}
             <div class="stage-bar">
               <div class="stage-badge"><span class="stage-badge__dot"></span><span id="stageBadgeText"></span></div>
               <div class="verb-pills" id="verbPills"></div>
@@ -510,7 +511,7 @@ function renderLessonHeaderAndVerbs(): void {
     .join('');
 }
 
-function renderLessonContent(): void {
+function renderLessonContent(sidebarDirty = false): void {
   const t = UI_STRINGS[state.lang];
   const { lesson } = findLesson(state.lessonSlug);
   const step = lesson.steps[state.stepIndex];
@@ -523,19 +524,28 @@ function renderLessonContent(): void {
   const stageSvg = document.getElementById('stageSvg') as unknown as SVGSVGElement;
   renderStageSvg(stageSvg, stageState);
 
-  // 2. Bottom Step Rail
+  // 2. Bottom Step Rail (reuse buttons within same lesson to avoid DOM churn)
   document.getElementById('stepsCounter')!.textContent = t.stepCounter(state.stepIndex + 1, totalSteps);
   const rail = document.getElementById('stepsRail')!;
-  rail.innerHTML = lesson.steps
-    .map((s, idx) => {
-      const isDone = idx < state.stepIndex;
-      const isActive = idx === state.stepIndex;
-      return `<button class="steps__item ${isDone ? 'is-done' : ''} ${isActive ? 'is-active' : ''}" type="button" data-step-idx="${idx}">
-        <span class="steps__dot">${idx + 1}</span>
-        <span class="steps__label">${s.title}</span>
-      </button>`;
-    })
-    .join('');
+  if (rail.dataset.lessonSlug !== lesson.slug) {
+    rail.dataset.lessonSlug = lesson.slug;
+    rail.innerHTML = lesson.steps
+      .map((s, idx) => {
+        const isDone = idx < state.stepIndex;
+        const isActive = idx === state.stepIndex;
+        return `<button class="steps__item ${isDone ? 'is-done' : ''} ${isActive ? 'is-active' : ''}" type="button" data-step-idx="${idx}">
+          <span class="steps__dot">${idx + 1}</span>
+          <span class="steps__label">${s.title}</span>
+        </button>`;
+      })
+      .join('');
+  } else {
+    const items = rail.children;
+    for (let idx = 0; idx < items.length; idx++) {
+      items[idx].classList.toggle('is-done', idx < state.stepIndex);
+      items[idx].classList.toggle('is-active', idx === state.stepIndex);
+    }
+  }
   const activeRailItem = rail.querySelector('.steps__item.is-active') as HTMLElement | null;
   activeRailItem?.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
 
@@ -601,8 +611,10 @@ function renderLessonContent(): void {
     )
     .join('');
 
-  // Keep sidebar completion indicators in sync
-  renderSidebar();
+  // Only refresh sidebar when lesson completion state changes
+  if (sidebarDirty) {
+    renderSidebar();
+  }
 }
 
 function renderGojuonView(): void {
