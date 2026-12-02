@@ -607,7 +607,10 @@
   min-height: 0;
   position: relative;
   overflow: hidden;
-  background: var(--stage);
+  background-color: var(--stage);
+  background-image:
+    repeating-linear-gradient(30deg, transparent 0, transparent 35px, var(--grid-line) 35px, var(--grid-line) 36px),
+    repeating-linear-gradient(-30deg, transparent 0, transparent 35px, var(--grid-line) 35px, var(--grid-line) 36px);
   display: flex;
   flex-direction: column;
 }
@@ -619,15 +622,6 @@
   pointer-events: none;
   background: radial-gradient(ellipse at center, transparent 54%, var(--stage) 96%);
   z-index: 2;
-}
-
-.stage-grid {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  pointer-events: none;
-  z-index: 1;
 }
 
 .stage-bar {
@@ -658,8 +652,7 @@
   padding: 4px 10px;
   border-radius: 999px;
   border: 1px solid var(--line);
-  background: color-mix(in srgb, var(--paper-raised) 92%, transparent);
-  backdrop-filter: blur(6px);
+  background: var(--paper-raised);
   font-size: 11.5px;
   font-weight: 600;
   color: var(--ink-2);
@@ -708,8 +701,7 @@
   padding: 3px;
   border-radius: 9px;
   border: 1px solid var(--line);
-  background: color-mix(in srgb, var(--paper-raised) 94%, transparent);
-  backdrop-filter: blur(6px);
+  background: var(--paper-raised);
   box-shadow: var(--shadow-ctl);
   flex-wrap: wrap;
 }
@@ -988,13 +980,14 @@
   display: none;
 }
 
-/* Story Card */
+/* Story Card (Fixed height so 上一步/下一步 buttons never shift position) */
 .step-card {
   padding: 12px 14px;
   display: flex;
   flex-direction: column;
   gap: 8px;
-  flex-shrink: 0;
+  flex: 0 0 300px;
+  min-height: 0;
 }
 
 .step-card__top {
@@ -1002,6 +995,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+  flex-shrink: 0;
 }
 
 .step-card__eyebrow {
@@ -1029,7 +1023,14 @@
 
 .step-card__body-wrap {
   position: relative;
-  overflow: hidden;
+  flex: 1 1 0;
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+
+.step-card__body-wrap::-webkit-scrollbar {
+  display: none;
 }
 
 .step-card__content {
@@ -1144,7 +1145,9 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  padding-top: 1px;
+  padding-top: 2px;
+  margin-top: auto;
+  flex-shrink: 0;
 }
 
 .btn {
@@ -1893,6 +1896,7 @@
   .step-card {
     padding: 10px 12px;
     gap: 6px;
+    flex: 0 0 292px;
   }
 
   .step-card__title {
