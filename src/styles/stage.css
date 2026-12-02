@@ -1,0 +1,106 @@
+/* ==========================================================================
+   Isometric & Morpheme SVG Stage Animations
+   ========================================================================== */
+.iso-base {
+  transition: transform 0.45s var(--ease-out), opacity 0.35s ease;
+}
+
+.iso-block {
+  transition: transform 0.48s var(--ease-spring), opacity 0.32s ease;
+  transform-box: fill-box;
+  transform-origin: center bottom;
+}
+
+.iso-block.is-entering {
+  animation: blockDropIn 0.46s var(--ease-spring) both;
+}
+
+@keyframes blockDropIn {
+  0% {
+    opacity: 0;
+    transform: translateY(-22px) scale(0.95);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.iso-puck {
+  transition: transform 0.44s var(--ease-spring), opacity 0.3s ease;
+}
+
+.iso-pad {
+  transition: transform 0.3s var(--ease-out), opacity 0.3s ease;
+}
+
+.iso-arrow {
+  stroke-dasharray: 280;
+  stroke-dashoffset: 0;
+  animation: drawArrow 0.55s var(--ease-out) both;
+}
+
+@keyframes drawArrow {
+  from {
+    stroke-dashoffset: 280;
+    opacity: 0.2;
+  }
+  to {
+    stroke-dashoffset: 0;
+    opacity: 1;
+  }
+}
+
+.iso-pulse {
+  animation: softPulse 2.2s ease-in-out infinite;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+@keyframes softPulse {
+  0%, 100% {
+    opacity: 0.72;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+.iso-label-tag {
+  animation: tagPop 0.34s var(--ease-spring) both;
+}
+
+@keyframes tagPop {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.92);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.iso-text-main {
+  font-family: var(--font-jp);
+  font-weight: 800;
+  fill: var(--iso-ink);
+  text-anchor: middle;
+  dominant-baseline: central;
+}
+
+.iso-text-sub {
+  font-family: var(--font-sans);
+  font-weight: 700;
+  fill: var(--ink-3);
+  text-anchor: middle;
+  dominant-baseline: central;
+}
+
+.iso-text-white {
+  font-family: var(--font-jp);
+  font-weight: 800;
+  fill: #ffffff;
+  text-anchor: middle;
+  dominant-baseline: central;
+}
