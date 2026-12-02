@@ -1580,16 +1580,7 @@ export function renderStageSvg(svg: SVGSVGElement, state: StageState, opts: Stag
   scene.contextKey = ctxKey;
 }
 
-/** Generates the subtle isometric background grid SVG matching Algo Lab */
+/** Background grid is rendered via zero-DOM CSS gradients in layout.css */
 export function buildStageGridMarkup(): string {
-  const lines: string[] = [];
-  const step = 36;
-  for (let i = -12; i <= 32; i++) {
-    const x1 = i * step;
-    lines.push(`<line x1="${x1}" y1="0" x2="${x1 + 700}" y2="404" />`);
-    lines.push(`<line x1="${x1}" y1="404" x2="${x1 + 700}" y2="0" />`);
-  }
-  return `<svg class="stage-grid" viewBox="0 0 900 404" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
-    <g stroke="var(--grid-line)" stroke-width="1" opacity="0.65">${lines.join('')}</g>
-  </svg>`;
+  return '';
 }

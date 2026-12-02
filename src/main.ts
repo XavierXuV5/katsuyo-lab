@@ -4,7 +4,7 @@ import './styles/stage.css';
 
 import { ALL_LESSONS, CHAPTERS, findLesson, getVerb } from './data/curriculum';
 import { UI_STRINGS } from './i18n';
-import { buildStageGridMarkup, renderStageSvg } from './engine/stageRenderer';
+import { renderStageSvg } from './engine/stageRenderer';
 import {
   createPracticeQuestion,
   isPracticeInputCorrect,
@@ -444,7 +444,6 @@ function mountShell(): void {
           </div>
 
           <section class="panel system-view">
-            ${buildStageGridMarkup()}
             <div class="stage-bar">
               <div class="stage-bar__left">
                 <div class="stage-badge"><span class="stage-badge__dot"></span><span id="stageBadgeText"></span></div>
@@ -639,19 +638,29 @@ function renderLessonContent(): void {
   const stageSvg = document.getElementById('stageSvg') as unknown as SVGSVGElement;
   renderStageSvg(stageSvg, stageState, { animate: true, contextKey: stageContextKey });
 
-  // 2. Bottom Step Rail
+  // 2. Bottom Step Rail (reuse buttons within same lesson/lang to avoid DOM churn)
   document.getElementById('stepsCounter')!.textContent = t.stepCounter(state.stepIndex + 1, totalSteps);
   const rail = document.getElementById('stepsRail')!;
-  rail.innerHTML = lesson.steps
-    .map((s, idx) => {
-      const isDone = idx < state.stepIndex;
-      const isActive = idx === state.stepIndex;
-      return `<button class="steps__item ${isDone ? 'is-done' : ''} ${isActive ? 'is-active' : ''}" type="button" data-step-idx="${idx}">
-        <span class="steps__dot">${idx + 1}</span>
-        <span class="steps__label">${escapeHtml(s.title)}</span>
-      </button>`;
-    })
-    .join('');
+  const railKey = `${lesson.slug}:${state.lang}`;
+  if (rail.dataset.railKey !== railKey) {
+    rail.dataset.railKey = railKey;
+    rail.innerHTML = lesson.steps
+      .map((s, idx) => {
+        const isDone = idx < state.stepIndex;
+        const isActive = idx === state.stepIndex;
+        return `<button class="steps__item ${isDone ? 'is-done' : ''} ${isActive ? 'is-active' : ''}" type="button" data-step-idx="${idx}">
+          <span class="steps__dot">${idx + 1}</span>
+          <span class="steps__label">${escapeHtml(s.title)}</span>
+        </button>`;
+      })
+      .join('');
+  } else {
+    const items = rail.children;
+    for (let idx = 0; idx < items.length; idx++) {
+      items[idx].classList.toggle('is-done', idx < state.stepIndex);
+      items[idx].classList.toggle('is-active', idx === state.stepIndex);
+    }
+  }
   const activeRailItem = rail.querySelector('.steps__item.is-active') as HTMLElement | null;
   activeRailItem?.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
 
