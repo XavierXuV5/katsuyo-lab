@@ -1,5 +1,7 @@
-import type { ConjugationKey } from '../types';
+import type { ConjugationKey, Lang } from '../types';
 import { VERBS } from '../data/verbs';
+import { UI_STRINGS } from '../i18n';
+import { escapeHtml } from '../utils/html';
 
 export interface KanaCell {
   hira: string;
@@ -23,7 +25,7 @@ export const VOWEL_COLS: Array<{
   kata: string;
   romaji: string;
   segmentLabel: string;
-  verbRole: string;
+  verbRole: Record<Lang, string>;
   lessonSlug: string;
   formKey: ConjugationKey;
 }> = [
@@ -33,7 +35,7 @@ export const VOWEL_COLS: Array<{
     kata: 'ア',
     romaji: 'a',
     segmentLabel: 'あ段',
-    verbRole: '否定・被动・使役',
+    verbRole: { zh: '否定・被动・使役', ja: '否定・受身・使役' },
     lessonSlug: 'nai',
     formKey: 'nai',
   },
@@ -43,7 +45,7 @@ export const VOWEL_COLS: Array<{
     kata: 'イ',
     romaji: 'i',
     segmentLabel: 'い段',
-    verbRole: '礼貌ます形',
+    verbRole: { zh: '礼貌ます形', ja: '丁寧ます形' },
     lessonSlug: 'masu',
     formKey: 'masu',
   },
@@ -53,7 +55,7 @@ export const VOWEL_COLS: Array<{
     kata: 'ウ',
     romaji: 'u',
     segmentLabel: 'う段',
-    verbRole: '原形 (辞書形)',
+    verbRole: { zh: '原形 (辞書形)', ja: '基本形 (辞書形)' },
     lessonSlug: 'gojuon-rail',
     formKey: 'dict',
   },
@@ -63,7 +65,7 @@ export const VOWEL_COLS: Array<{
     kata: 'エ',
     romaji: 'e',
     segmentLabel: 'え段',
-    verbRole: '可能・假定・命令',
+    verbRole: { zh: '可能・假定・命令', ja: '可能・仮定・命令' },
     lessonSlug: 'potential',
     formKey: 'potential',
   },
@@ -73,7 +75,7 @@ export const VOWEL_COLS: Array<{
     kata: 'オ',
     romaji: 'o',
     segmentLabel: 'お段',
-    verbRole: '意向形 (〜おう)',
+    verbRole: { zh: '意向形 (〜おう)', ja: '意向形 (〜おう)' },
     lessonSlug: 'volitional',
     formKey: 'volitional',
   },
@@ -213,7 +215,8 @@ export interface GojuonViewState {
   selectedCol: number;
 }
 
-export function renderGojuonPageHtml(gState: GojuonViewState, speakIcon: string): string {
+export function renderGojuonPageHtml(gState: GojuonViewState, speakIcon: string, lang: Lang = 'zh'): string {
+  const t = UI_STRINGS[lang];
   const rows = GOJUON_ROWS_DATA.filter((r) => {
     if (gState.filter === 'seion') return r.group === 'seion';
     if (gState.filter === 'dakuon') return r.group === 'dakuon';
@@ -225,6 +228,7 @@ export function renderGojuonPageHtml(gState: GojuonViewState, speakIcon: string)
   const activeCol = gState.selectedCol;
   const activeCell = activeRow.cells[activeCol] ?? activeRow.cells.find((x): x is KanaCell => x !== null)!;
   const colMeta = VOWEL_COLS[activeCell.colIndex];
+  const colRole = colMeta.verbRole[lang];
 
   const colHeadersHtml = VOWEL_COLS.map((col) => {
     const isActiveCol = col.index === activeCell.colIndex;
@@ -235,7 +239,7 @@ export function renderGojuonPageHtml(gState: GojuonViewState, speakIcon: string)
           <span class="gx-col-head__kana jp">${col.segmentLabel}</span>
           <span class="gx-col-head__romaji mono">${col.romaji}</span>
         </div>
-        <div class="gx-col-head__role">${col.verbRole}</div>
+        <div class="gx-col-head__role">${escapeHtml(col.verbRole[lang])}</div>
       </div>
     `;
   }).join('');
@@ -274,7 +278,7 @@ export function renderGojuonPageHtml(gState: GojuonViewState, speakIcon: string)
         <div class="gx-row ${isActiveRow ? 'is-row-active' : ''}">
           <div class="gx-row-head ${isActiveRow ? 'is-axis-active' : ''}">
             <span class="gx-row-head__label jp">${row.label}</span>
-            <span class="gx-row-head__cons mono">${row.consonant === '∅' ? '母音' : `${row.consonant}-`}</span>
+            <span class="gx-row-head__cons mono">${row.consonant === '∅' ? escapeHtml(t.gojuonVowelOnly) : `${row.consonant}-`}</span>
           </div>
           ${cellsHtml}
         </div>
@@ -283,27 +287,28 @@ export function renderGojuonPageHtml(gState: GojuonViewState, speakIcon: string)
     .join('');
 
   const verbExample = activeRow.verbId ? VERBS[activeRow.verbId] : null;
+  const verbMeaning = verbExample ? (lang === 'ja' ? verbExample.meaningJa : verbExample.meaningZh) : '';
   const verbConjugationHtml = verbExample
     ? `
       <div class="gx-verb-box">
         <div class="gx-verb-box__head">
-          <span class="chip chip--tag">${verbExample.rowLabel}</span>
-          <span class="gx-verb-box__dict jp">${verbExample.kanji}（${verbExample.reading}）· ${verbExample.meaningZh}</span>
+          <span class="chip chip--tag">${escapeHtml(verbExample.rowLabel)}</span>
+          <span class="gx-verb-box__dict jp">${escapeHtml(verbExample.kanji)}（${escapeHtml(verbExample.reading)}）· ${escapeHtml(verbMeaning)}</span>
         </div>
         <div class="gx-verb-form">
-          <span class="gx-verb-form__label">${colMeta.segmentLabel} · ${colMeta.verbRole}</span>
-          <strong class="gx-verb-form__val jp">${verbExample.forms[colMeta.formKey].text}</strong>
+          <span class="gx-verb-form__label">${colMeta.segmentLabel} · ${escapeHtml(colRole)}</span>
+          <strong class="gx-verb-form__val jp">${escapeHtml(verbExample.forms[colMeta.formKey].text)}</strong>
         </div>
         <button class="btn btn--primary gx-jump-btn" type="button" data-jump-slug="${colMeta.lessonSlug}">
-          <span>去「${colMeta.verbRole}」动画课</span>
+          <span>${escapeHtml(t.gojuonJumpLesson(colRole))}</span>
         </button>
       </div>
     `
     : `
       <div class="gx-verb-box gx-verb-box--muted">
-        <div class="gx-verb-form__label">提示</div>
+        <div class="gx-verb-form__label">${escapeHtml(t.gojuonHintTitle)}</div>
         <p style="margin:4px 0 0;font-size:12px;color:var(--ink-2);line-height:1.45;">
-          当前行（${activeRow.label}）一般不作为五段动词词尾；可切换上方「五段活用行」或点击 か・さ・た・な・ば・ま・ら・わ・が 行查看动词移位示例。
+          ${escapeHtml(t.gojuonHintBody(activeRow.label))}
         </p>
       </div>
     `;
@@ -312,19 +317,19 @@ export function renderGojuonPageHtml(gState: GojuonViewState, speakIcon: string)
     <div class="gojuon-page">
       <div class="gojuon-toolbar">
         <div class="gojuon-toolbar__left">
-          <h1 class="gojuon-title">五十音纵横坐标表</h1>
-          <span class="gojuon-sub">纵轴为辅音「行」 · 横轴为元音「段」 · 点击任意假名联动十字坐标与发音</span>
+          <h1 class="gojuon-title">${escapeHtml(t.gojuonTitle)}</h1>
+          <span class="gojuon-sub">${escapeHtml(t.gojuonSub)}</span>
         </div>
         <div class="gojuon-toolbar__controls">
-          <div class="seg-group" role="group" aria-label="假名分类">
-            <button class="seg-btn ${gState.filter === 'seion' ? 'is-active' : ''}" type="button" data-gx-filter="seion">清音 46 音</button>
-            <button class="seg-btn ${gState.filter === 'dakuon' ? 'is-active' : ''}" type="button" data-gx-filter="dakuon">浊音・半浊音</button>
-            <button class="seg-btn ${gState.filter === 'godan' ? 'is-active' : ''}" type="button" data-gx-filter="godan">五段活用行 (9行)</button>
+          <div class="seg-group" role="group">
+            <button class="seg-btn ${gState.filter === 'seion' ? 'is-active' : ''}" type="button" data-gx-filter="seion">${escapeHtml(t.gojuonFilterSeion)}</button>
+            <button class="seg-btn ${gState.filter === 'dakuon' ? 'is-active' : ''}" type="button" data-gx-filter="dakuon">${escapeHtml(t.gojuonFilterDakuon)}</button>
+            <button class="seg-btn ${gState.filter === 'godan' ? 'is-active' : ''}" type="button" data-gx-filter="godan">${escapeHtml(t.gojuonFilterGodan)}</button>
           </div>
-          <div class="seg-group" role="group" aria-label="文字显示">
-            <button class="seg-btn ${gState.script === 'both' ? 'is-active' : ''}" type="button" data-gx-script="both">平+片</button>
-            <button class="seg-btn ${gState.script === 'hira' ? 'is-active' : ''}" type="button" data-gx-script="hira">平假名</button>
-            <button class="seg-btn ${gState.script === 'kata' ? 'is-active' : ''}" type="button" data-gx-script="kata">片假名</button>
+          <div class="seg-group" role="group">
+            <button class="seg-btn ${gState.script === 'both' ? 'is-active' : ''}" type="button" data-gx-script="both">${escapeHtml(t.gojuonScriptBoth)}</button>
+            <button class="seg-btn ${gState.script === 'hira' ? 'is-active' : ''}" type="button" data-gx-script="hira">${escapeHtml(t.gojuonScriptHira)}</button>
+            <button class="seg-btn ${gState.script === 'kata' ? 'is-active' : ''}" type="button" data-gx-script="kata">${escapeHtml(t.gojuonScriptKata)}</button>
           </div>
         </div>
       </div>
@@ -333,8 +338,8 @@ export function renderGojuonPageHtml(gState: GojuonViewState, speakIcon: string)
         <section class="panel gx-matrix-panel">
           <div class="gx-grid-head">
             <div class="gx-corner">
-              <span class="gx-corner__x">段 (横轴) →</span>
-              <span class="gx-corner__y">↓ 行 (纵轴)</span>
+              <span class="gx-corner__x">${escapeHtml(t.gojuonCornerX)}</span>
+              <span class="gx-corner__y">${escapeHtml(t.gojuonCornerY)}</span>
             </div>
             ${colHeadersHtml}
           </div>
@@ -346,30 +351,30 @@ export function renderGojuonPageHtml(gState: GojuonViewState, speakIcon: string)
         <aside class="gx-inspector">
           <section class="card gx-detail-card">
             <div class="card__head">
-              <span class="step-card__eyebrow">坐标交点 · ${activeRow.label} × ${colMeta.segmentLabel}</span>
-              <button class="speak-btn" type="button" id="gxSpeakBtn">${speakIcon}<span>朗读假名</span></button>
+              <span class="step-card__eyebrow">${escapeHtml(t.gojuonCoordPrefix)} · ${activeRow.label} × ${colMeta.segmentLabel}</span>
+              <button class="speak-btn" type="button" id="gxSpeakBtn">${speakIcon}<span>${escapeHtml(t.gojuonSpeakKana)}</span></button>
             </div>
             <div class="gx-hero">
               <div class="gx-hero__kana jp">${activeCell.hira}</div>
               <div class="gx-hero__meta">
                 <div class="gx-hero__pair">
-                  <span class="inline-jp">平 ${activeCell.hira}</span>
-                  <span class="inline-coral">片 ${activeCell.kata}</span>
+                  <span class="inline-jp">${escapeHtml(t.gojuonHiraTag(activeCell.hira))}</span>
+                  <span class="inline-coral">${escapeHtml(t.gojuonKataTag(activeCell.kata))}</span>
                 </div>
                 <div class="gx-hero__romaji mono">/${activeCell.romaji}/</div>
               </div>
             </div>
             <div class="mem-rows">
               <div class="mem-row">
-                <div class="mem-row__left"><span class="mem-row__key">纵轴 (辅音行)</span></div>
-                <span class="mem-row__val">${activeRow.label}（${activeRow.consonant === '∅' ? '纯元音' : `辅音 ${activeRow.consonant}`}）</span>
+                <div class="mem-row__left"><span class="mem-row__key">${escapeHtml(t.gojuonAxisRow)}</span></div>
+                <span class="mem-row__val">${activeRow.label}（${escapeHtml(activeRow.consonant === '∅' ? t.gojuonPureVowel : t.gojuonConsonant(activeRow.consonant))}）</span>
               </div>
               <div class="mem-row is-here">
-                <div class="mem-row__left"><span class="mem-row__key">横轴 (元音段)</span></div>
+                <div class="mem-row__left"><span class="mem-row__key">${escapeHtml(t.gojuonAxisCol)}</span></div>
                 <span class="mem-row__val">${colMeta.segmentLabel}（${colMeta.romaji}）</span>
               </div>
               <div class="mem-row">
-                <div class="mem-row__left"><span class="mem-row__key">拨音 (独立鼻音)</span></div>
+                <div class="mem-row__left"><span class="mem-row__key">${escapeHtml(t.gojuonHatsuon)}</span></div>
                 <button class="cheat-jump jp" type="button" data-gx-speak-kana="ん">ん / ン (n) 🔊</button>
               </div>
             </div>
@@ -377,7 +382,7 @@ export function renderGojuonPageHtml(gState: GojuonViewState, speakIcon: string)
 
           <section class="card gx-verb-card">
             <div class="card__head">
-              <h3 class="card__title">该坐标在动词变形中的作用</h3>
+              <h3 class="card__title">${escapeHtml(t.gojuonVerbRoleTitle)}</h3>
             </div>
             ${verbConjugationHtml}
           </section>

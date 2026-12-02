@@ -52,6 +52,10 @@
   --iso-stroke: #1e293b;
   --iso-slot-fill: #f0f9ff;
   --iso-slot-stroke: #38bdf8;
+  --iso-dark-top: #2a2b2f;
+  --iso-dark-left: #1c1d21;
+  --iso-dark-stroke: #454852;
+  --iso-strip-front: #1e293b;
 
   /* Typography */
   --font-sans: "Inter", "Noto Sans SC", "Noto Sans JP", "PingFang SC", "Hiragino Sans", "Microsoft YaHei", ui-sans-serif, system-ui, -apple-system, sans-serif;
@@ -118,6 +122,10 @@
   --iso-stroke: #0f172a;
   --iso-slot-fill: #0c2238;
   --iso-slot-stroke: #38bdf8;
+  --iso-dark-top: #1e293b;
+  --iso-dark-left: #0f172a;
+  --iso-dark-stroke: #475569;
+  --iso-strip-front: #0f172a;
 
   --shadow-card: 0 1px 0 rgba(255, 255, 255, 0.04) inset, 0 4px 14px rgba(0, 0, 0, 0.35);
   --shadow-ctl: 0 1px 0 rgba(255, 255, 255, 0.05) inset, 0 1px 3px rgba(0, 0, 0, 0.35);

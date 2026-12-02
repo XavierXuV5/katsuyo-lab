@@ -98,17 +98,31 @@ function godanShiftSteps(opts: {
       { key: '原形 (辞書形)', sub: v.meaningZh, value: `${v.kanji}（${v.reading}）` },
     ];
     if (stageIndex >= 2) {
-      rows.push({
-        key: '词干提取',
-        sub: '不参与变形的部分',
-        value: v.stem || '—',
-        highlight: stageIndex === 2,
-      });
+      if (v.group === 'irregular') {
+        rows.push({
+          key: '变化特征',
+          sub: 'サ変・カ変不规则',
+          value: v.kanji === 'する' ? '词干与词尾一体变化' : '词干「来」读音随形而变 (く/き/こ)',
+          highlight: stageIndex === 2,
+        });
+      } else {
+        rows.push({
+          key: '词干提取',
+          sub: '不参与变形的部分',
+          value: v.stem || '—',
+          highlight: stageIndex === 2,
+        });
+      }
     }
     if (stageIndex >= 3) {
       rows.push({
         key: v.group === 'godan' ? '词尾段位变化' : '词尾处理',
-        sub: v.group === 'godan' ? `う段 → ${targetVowelName}` : '去掉「る」或特殊变化',
+        sub:
+          v.group === 'godan'
+            ? `う段 → ${targetVowelName}`
+            : v.group === 'irregular'
+            ? '不规则特殊变化'
+            : '去掉「る」直连后缀',
         value: v.group === 'godan' ? `${v.ending} → ${targetKana}` : `${v.kanji} → ${v.forms[formKey].text}`,
         highlight: stageIndex === 3,
       });
@@ -183,6 +197,27 @@ function godanShiftSteps(opts: {
             },
           };
         }
+        if (v.group === 'irregular') {
+          if (v.kanji === 'する') {
+            return {
+              mode: 'strip',
+              badge: `${v.rowLabel} · 整体特殊变形`,
+              slots: [
+                { label: 'サ变动词', value: 'する', highlight: 'dark', raised: true, pin: '整体变化' },
+                { label: '目标形态', value: formName, highlight: 'coral', raised: true, pin: '不规则记忆' },
+              ],
+            };
+          }
+          return {
+            mode: 'strip',
+            badge: `${v.rowLabel} · 词干读音随形变化`,
+            slots: [
+              { label: 'カ变动词', value: '来る', highlight: 'dark', raised: true, pin: 'く→き/こ' },
+              { label: '剥离词尾', value: 'る', highlight: 'none', raised: false, pin: '替换' },
+              { label: '目标后缀', value: suffix || '∅', highlight: 'none', raised: false },
+            ],
+          };
+        }
         return {
           mode: 'strip',
           badge: `${v.rowLabel} · 去掉「る」`,
@@ -218,6 +253,17 @@ function godanShiftSteps(opts: {
               fromVowel: 2,
               note: `假名滑块从 ${row[2]} 跳到 ${row[targetVowel]}`,
             },
+          };
+        }
+        if (v.group === 'irregular') {
+          return {
+            mode: 'strip',
+            badge: `${v.rowLabel} · 特殊变形规则`,
+            slots: [
+              { label: v.kanji === 'する' ? 'サ変原形' : 'カ変原形', value: v.kanji, highlight: 'dark', raised: true },
+              { label: formName, value: v.forms[formKey].text, highlight: 'coral', raised: true, pin: v.forms[formKey].reading },
+            ],
+            arrow: { from: 0, to: 1, label: '整体特殊变形' },
           };
         }
         return {

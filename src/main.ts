@@ -7,9 +7,8 @@ import { UI_STRINGS } from './i18n';
 import { buildStageGridMarkup, renderStageSvg } from './engine/stageRenderer';
 import {
   createPracticeQuestion,
-  renderCheatSheetBody,
+  isPracticeInputCorrect,
   renderFinderResults,
-  type PracticeQuestion,
 } from './components/modals';
 import {
   GOJUON_ROWS_DATA,
@@ -18,7 +17,24 @@ import {
   type GojuonViewState,
   type KanaScriptMode,
 } from './components/gojuonPage';
+import {
+  renderPracticePageHtml,
+  type PracticeMode,
+  type PracticeViewState,
+} from './components/practicePage';
+import {
+  renderChartPageHtml,
+  renderChartRowsHtml,
+  type ChartGroupFilter,
+  type ChartViewState,
+} from './components/chartPage';
+import {
+  CHALLENGE_DURATION_SEC,
+  renderChallengePageHtml,
+  type ChallengeViewState,
+} from './components/challengePage';
 import type { FormulaLine, Lang, Theme } from './types';
+import { escapeHtml } from './utils/html';
 
 /* ==========================================================================
    State & Persistence
@@ -26,9 +42,12 @@ import type { FormulaLine, Lang, Theme } from './types';
 const STORAGE_PROGRESS = 'katsuyo_done_v1';
 const STORAGE_THEME = 'katsuyo_theme_v1';
 const STORAGE_LANG = 'katsuyo_lang_v1';
+const STORAGE_BEST_SCORE = 'katsuyo_best_score_v1';
+
+type PageId = 'learn' | 'gojuon' | 'practice' | 'chart' | 'challenge';
 
 interface AppState {
-  activePage: 'learn' | 'gojuon';
+  activePage: PageId;
   lessonSlug: string;
   stepIndex: number; // 0-indexed
   verbId: string;
@@ -39,12 +58,9 @@ interface AppState {
   sidebarOpen: boolean;
   lastNavDir: 'forward' | 'back';
   gojuon: GojuonViewState;
-  practice: {
-    question: PracticeQuestion;
-    answered: string | null;
-    total: number;
-    correct: number;
-  };
+  practice: PracticeViewState;
+  chart: ChartViewState;
+  challenge: ChallengeViewState;
 }
 
 function loadCompleted(): Set<string> {
@@ -65,10 +81,27 @@ function saveCompleted(set: Set<string>): void {
   }
 }
 
-function parseHash(): { page: 'learn' | 'gojuon'; slug: string; stepIndex: number } {
+function loadBestScore(): number {
+  try {
+    const raw = Number.parseInt(localStorage.getItem(STORAGE_BEST_SCORE) || '0', 10);
+    return Number.isFinite(raw) && raw > 0 ? raw : 0;
+  } catch {
+    return 0;
+  }
+}
+
+function saveBestScore(score: number): void {
+  try {
+    localStorage.setItem(STORAGE_BEST_SCORE, String(score));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function parseHash(): { page: PageId; slug: string; stepIndex: number } {
   const hash = window.location.hash.replace(/^#\/?/, '');
-  if (hash === 'gojuon') {
-    return { page: 'gojuon', slug: ALL_LESSONS[0].slug, stepIndex: 0 };
+  if (hash === 'gojuon' || hash === 'practice' || hash === 'chart' || hash === 'challenge') {
+    return { page: hash, slug: ALL_LESSONS[0].slug, stepIndex: 0 };
   }
   const [rawSlug, rawStep] = hash.split('/');
   const { lesson } = findLesson(rawSlug || ALL_LESSONS[0].slug);
@@ -81,14 +114,15 @@ function parseHash(): { page: 'learn' | 'gojuon'; slug: string; stepIndex: numbe
 
 const initialRoute = parseHash();
 const initialLessonInfo = findLesson(initialRoute.slug);
+const initialLang: Lang = localStorage.getItem(STORAGE_LANG) === 'ja' ? 'ja' : 'zh';
 
 const state: AppState = {
   activePage: initialRoute.page,
   lessonSlug: initialLessonInfo.lesson.slug,
   stepIndex: initialRoute.stepIndex,
   verbId: initialLessonInfo.lesson.verbIds[0],
-  lang: (localStorage.getItem(STORAGE_LANG) as Lang) || 'zh',
-  theme: (localStorage.getItem(STORAGE_THEME) as Theme) || 'light',
+  lang: initialLang,
+  theme: localStorage.getItem(STORAGE_THEME) === 'dark' ? 'dark' : 'light',
   openChapters: new Set([initialLessonInfo.chapter.id]),
   completedSlugs: loadCompleted(),
   sidebarOpen: false,
@@ -100,14 +134,35 @@ const state: AppState = {
     selectedCol: 2,
   },
   practice: {
-    question: createPracticeQuestion(),
+    mode: 'choice',
+    question: createPracticeQuestion(initialLang),
     answered: null,
+    isCorrect: false,
     total: 0,
     correct: 0,
+    streak: 0,
+    bestStreak: 0,
+    history: [],
+  },
+  chart: {
+    filter: 'all',
+    query: '',
+  },
+  challenge: {
+    status: 'running',
+    timeLeft: CHALLENGE_DURATION_SEC,
+    score: 0,
+    total: 0,
+    streak: 0,
+    maxStreak: 0,
+    best: loadBestScore(),
+    question: createPracticeQuestion(initialLang),
+    lastResult: null,
   },
 };
 
 document.documentElement.dataset.theme = state.theme;
+document.documentElement.lang = state.lang === 'ja' ? 'ja' : 'zh-CN';
 
 /* ==========================================================================
    Icons & SVG Helpers
@@ -163,10 +218,7 @@ function renderFormulaHtml(lines: FormulaLine[], activeLines: number[]): string 
       const isActive = activeLines.includes(lineNo);
       const tokensHtml = line.tokens
         .map((t) => {
-          const safe = t.text
-            .replaceAll('&', '&amp;')
-            .replaceAll('<', '&lt;')
-            .replaceAll('>', '&gt;');
+          const safe = escapeHtml(t.text);
           if (t.kind === 'plain') return safe;
           return `<span class="tok-${t.kind}">${safe}</span>`;
         })
@@ -180,7 +232,7 @@ function renderFormulaHtml(lines: FormulaLine[], activeLines: number[]): string 
 }
 
 /* ==========================================================================
-   Toast & Speech Helpers
+   Toast & Speech Helpers (with cached ja-JP voice lookup)
    ========================================================================== */
 let toastTimer: number | undefined;
 function showToast(msg: string): void {
@@ -192,22 +244,38 @@ function showToast(msg: string): void {
   toastTimer = window.setTimeout(() => el.classList.remove('is-visible'), 2600);
 }
 
+let cachedJaVoice: SpeechSynthesisVoice | null = null;
+function resolveJaVoice(): SpeechSynthesisVoice | null {
+  if (!('speechSynthesis' in window)) return null;
+  const voices = window.speechSynthesis.getVoices();
+  const matched = voices.find((v) => v.lang.toLowerCase().startsWith('ja')) ?? null;
+  if (matched) cachedJaVoice = matched;
+  return cachedJaVoice;
+}
+
+if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+  resolveJaVoice();
+  window.speechSynthesis.addEventListener?.('voiceschanged', () => {
+    resolveJaVoice();
+  });
+}
+
 function speakJapanese(text: string, btn?: HTMLElement | null): void {
   if (!('speechSynthesis' in window)) {
-    showToast('当前浏览器不支持语音合成朗读。');
+    showToast(UI_STRINGS[state.lang].toastSpeechUnsupported);
     return;
   }
   window.speechSynthesis.cancel();
   const utter = new SpeechSynthesisUtterance(text);
   utter.lang = 'ja-JP';
   utter.rate = 0.88;
-  const voices = window.speechSynthesis.getVoices();
-  const jaVoice = voices.find((v) => v.lang.startsWith('ja'));
+  const jaVoice = resolveJaVoice();
   if (jaVoice) utter.voice = jaVoice;
   if (btn) {
     btn.classList.add('is-speaking');
-    utter.onend = () => btn.classList.remove('is-speaking');
-    utter.onerror = () => btn.classList.remove('is-speaking');
+    const clear = () => btn.classList.remove('is-speaking');
+    utter.onend = clear;
+    utter.onerror = clear;
   }
   window.speechSynthesis.speak(utter);
 }
@@ -224,20 +292,34 @@ function markCurrentIfLast(): void {
 }
 
 function syncHash(): void {
-  const target = state.activePage === 'gojuon' ? '#/gojuon' : `#/${state.lessonSlug}/${state.stepIndex + 1}`;
+  const target =
+    state.activePage === 'learn'
+      ? `#/${state.lessonSlug}/${state.stepIndex + 1}`
+      : `#/${state.activePage}`;
   if (window.location.hash !== target) {
     history.replaceState(null, '', target);
   }
 }
 
-function switchPage(page: 'learn' | 'gojuon'): void {
+function switchPage(page: PageId): void {
+  if (state.activePage === 'challenge' && page !== 'challenge') {
+    stopChallengeTimer();
+  }
   state.activePage = page;
   state.sidebarOpen = false;
   syncHash();
+  if (page === 'challenge') {
+    startChallenge();
+    renderAll();
+    return;
+  }
   renderAll();
 }
 
 function navigateToLesson(slug: string, stepIndex = 0): void {
+  if (state.activePage === 'challenge') {
+    stopChallengeTimer();
+  }
   const info = findLesson(slug);
   state.activePage = 'learn';
   state.lessonSlug = info.lesson.slug;
@@ -281,33 +363,33 @@ function jumpToStep(idx: number): void {
 }
 
 /* ==========================================================================
-   DOM Shell & Partial Updaters (keeps animations ultra-smooth)
+   DOM Shell & Partial Updaters
    ========================================================================== */
 const appRoot = document.getElementById('app')!;
 
 function mountShell(): void {
   const t = UI_STRINGS[state.lang];
   appRoot.innerHTML = `
-    <div class="app">
+    <div class="app ${state.activePage === 'gojuon' ? 'is-gojuon-active' : ''}">
       <header class="topbar">
         <div class="topbar__left">
-          <button class="topbar__menu" id="menuToggle" type="button" aria-label="课程目录">${ICONS.menu}</button>
+          <button class="topbar__menu" id="menuToggle" type="button" aria-label="${escapeHtml(t.sidebarTitle)}">${ICONS.menu}</button>
           <a class="brand" href="#/groups/1" id="brandLink">
             <span class="brand__tile">${ICONS.brand}</span>
-            <span class="brand__word">Katsuyo <mark class="brand__mark">${t.brandSub}</mark></span>
+            <span class="brand__word">Katsuyo <mark class="brand__mark">${escapeHtml(t.brandSub)}</mark></span>
           </a>
           <nav class="nav" aria-label="Primary">
-            <button class="nav__item ${state.activePage === 'learn' ? 'is-active' : ''}" type="button" id="navLearnBtn">${ICONS.learn}<span data-i18n="navLearn">${t.navLearn}</span></button>
-            <button class="nav__item ${state.activePage === 'gojuon' ? 'is-active' : ''}" type="button" id="navGojuonBtn">${ICONS.gojuon}<span data-i18n="navGojuon">${t.navGojuon}</span></button>
-            <button class="nav__item" type="button" id="openPracticeBtn">${ICONS.practice}<span data-i18n="navPractice">${t.navPractice}</span></button>
-            <button class="nav__item" type="button" id="openChartBtn">${ICONS.chart}<span data-i18n="navChart">${t.navChart}</span></button>
-            <button class="nav__item" type="button" id="challengeBtn">${ICONS.challenge}<span data-i18n="navChallenge">${t.navChallenge}</span></button>
+            <button class="nav__item ${state.activePage === 'learn' ? 'is-active' : ''}" type="button" id="navLearnBtn">${ICONS.learn}<span data-i18n="navLearn">${escapeHtml(t.navLearn)}</span></button>
+            <button class="nav__item ${state.activePage === 'gojuon' ? 'is-active' : ''}" type="button" id="navGojuonBtn">${ICONS.gojuon}<span data-i18n="navGojuon">${escapeHtml(t.navGojuon)}</span></button>
+            <button class="nav__item" type="button" id="openPracticeBtn">${ICONS.practice}<span data-i18n="navPractice">${escapeHtml(t.navPractice)}</span></button>
+            <button class="nav__item" type="button" id="openChartBtn">${ICONS.chart}<span data-i18n="navChart">${escapeHtml(t.navChart)}</span></button>
+            <button class="nav__item" type="button" id="challengeBtn">${ICONS.challenge}<span data-i18n="navChallenge">${escapeHtml(t.navChallenge)}</span></button>
           </nav>
         </div>
         <div class="topbar__tools">
           <button class="search-btn" type="button" id="openFinderBtn">
             ${ICONS.search}
-            <span class="search-btn__text" data-i18n="searchPlaceholder">${t.searchPlaceholder}</span>
+            <span class="search-btn__text" data-i18n="searchPlaceholder">${escapeHtml(t.searchPlaceholder)}</span>
             <kbd class="search-btn__kbd">Ctrl K</kbd>
           </button>
           <div class="lang-wrap">
@@ -317,7 +399,7 @@ function mountShell(): void {
             </button>
             <div class="lang-popover" id="langPopover">
               <button class="lang-opt ${state.lang === 'zh' ? 'is-active' : ''}" type="button" data-lang="zh"><span>简体中文</span><span>ZH</span></button>
-              <button class="lang-opt ${state.lang === 'ja' ? 'is-active' : ''}" type="button" data-lang="ja"><span>日本語</span><span>JA</span></button>
+              <button class="lang-opt ${state.lang === 'ja' ? 'is-active' : ''}" type="button" data-lang="ja"><span>日本語 (UI)</span><span>JA</span></button>
             </div>
           </div>
           <button class="tool-btn tool-btn--icon" type="button" id="themeBtn" aria-label="切换主题">
@@ -328,13 +410,27 @@ function mountShell(): void {
 
       <div class="workspace">
         <aside class="sidebar" id="sidebar">
+          <div class="mobile-drawer-head">
+            <span class="brand">
+              <span class="brand__tile">${ICONS.brand}</span>
+              <span class="brand__word">Katsuyo <mark class="brand__mark">${escapeHtml(t.brandSub)}</mark></span>
+            </span>
+            <button class="modal-close" type="button" id="drawerCloseBtn" aria-label="Close menu">${ICONS.close}</button>
+          </div>
+          <div class="mobile-nav" aria-label="Mobile navigation">
+            <button class="nav__item ${state.activePage === 'learn' ? 'is-active' : ''}" type="button" data-mobile-nav="learn">${ICONS.learn}<span data-i18n="navLearn">${escapeHtml(t.navLearn)}</span></button>
+            <button class="nav__item ${state.activePage === 'gojuon' ? 'is-active' : ''}" type="button" data-mobile-nav="gojuon">${ICONS.gojuon}<span data-i18n="navGojuon">${escapeHtml(t.navGojuon)}</span></button>
+            <button class="nav__item" type="button" data-mobile-nav="practice">${ICONS.practice}<span data-i18n="navPractice">${escapeHtml(t.navPractice)}</span></button>
+            <button class="nav__item" type="button" data-mobile-nav="chart">${ICONS.chart}<span data-i18n="navChart">${escapeHtml(t.navChart)}</span></button>
+            <button class="nav__item" type="button" data-mobile-nav="challenge">${ICONS.challenge}<span data-i18n="navChallenge">${escapeHtml(t.navChallenge)}</span></button>
+          </div>
           <div class="sidebar__head">
-            <span class="sidebar__head-left" data-i18n="sidebarTitle">${t.sidebarTitle}</span>
-            <span class="sidebar__count" id="sidebarCount">${t.lessonsCount(ALL_LESSONS.length)}</span>
+            <span class="sidebar__head-left" data-i18n="sidebarTitle">${escapeHtml(t.sidebarTitle)}</span>
+            <span class="sidebar__count" id="sidebarCount">${escapeHtml(t.lessonsCount(ALL_LESSONS.length))}</span>
           </div>
           <div class="tree" id="chapterTree" role="tree"></div>
           <div class="progress-pill">
-            <span data-i18n="progressLabel">${t.progressLabel}</span>
+            <span data-i18n="progressLabel">${escapeHtml(t.progressLabel)}</span>
             <div class="meter"><div class="meter__fill" id="progressFill"></div></div>
             <span class="progress-pill__num" id="progressNum">0 / ${ALL_LESSONS.length}</span>
           </div>
@@ -359,14 +455,14 @@ function mountShell(): void {
 
           <section class="card steps">
             <div class="steps__head">
-              <span class="steps__title" data-i18n="stepsTitle">${t.stepsTitle}</span>
+              <span class="steps__title" data-i18n="stepsTitle">${escapeHtml(t.stepsTitle)}</span>
               <div class="steps__meta">
-                <span class="kbd-hint"><kbd>←</kbd><kbd>→</kbd><span data-i18n="kbdHint">${t.kbdHint}</span></span>
+                <span class="kbd-hint"><kbd>←</kbd><kbd>→</kbd><span data-i18n="kbdHint">${escapeHtml(t.kbdHint)}</span></span>
                 <span class="steps__counter" id="stepsCounter"></span>
               </div>
             </div>
             <div class="steps__track">
-              <button class="steps__arrow" type="button" id="railPrev" aria-label="上一步">${ICONS.chevLeft}</button>
+              <button class="steps__arrow" type="button" id="railPrev" aria-label="${escapeHtml(t.prevBtn)}">${ICONS.chevLeft}</button>
               <div class="steps__rail" id="stepsRail"></div>
               <button class="steps__arrow" type="button" id="railNext" aria-label="下一步">${ICONS.chevRight}</button>
             </div>
@@ -381,7 +477,7 @@ function mountShell(): void {
             </div>
             <div class="step-card__body-wrap" id="stepBodyWrap"></div>
             <div class="step-card__nav">
-              <button class="btn" type="button" id="prevStepBtn">${ICONS.chevLeft}<span data-i18n="prevBtn">${t.prevBtn}</span></button>
+              <button class="btn" type="button" id="prevStepBtn">${ICONS.chevLeft}<span data-i18n="prevBtn">${escapeHtml(t.prevBtn)}</span></button>
               <button class="btn btn--primary" type="button" id="nextStepBtn">
                 <span id="nextStepLabel"></span>
                 ${ICONS.chevRight}
@@ -391,15 +487,15 @@ function mountShell(): void {
 
           <section class="card code-panel">
             <div class="card__head">
-              <h3 class="card__title">${ICONS.formula}<span data-i18n="formulaTitle">${t.formulaTitle}</span></h3>
+              <h3 class="card__title">${ICONS.formula}<span data-i18n="formulaTitle">${escapeHtml(t.formulaTitle)}</span></h3>
             </div>
             <div class="code" id="formulaCode"></div>
           </section>
 
           <section class="card memory">
             <div class="card__head">
-              <h3 class="card__title" data-i18n="breakdownTitle">${t.breakdownTitle}</h3>
-              <button class="speak-btn" type="button" id="speakBtn">${ICONS.speaker}<span data-i18n="speakBtn">${t.speakBtn}</span></button>
+              <h3 class="card__title" data-i18n="breakdownTitle">${escapeHtml(t.breakdownTitle)}</h3>
+              <button class="speak-btn" type="button" id="speakBtn">${ICONS.speaker}<span data-i18n="speakBtn">${escapeHtml(t.speakBtn)}</span></button>
             </div>
             <div class="mem-rows" id="breakdownRows"></div>
           </section>
@@ -407,42 +503,24 @@ function mountShell(): void {
       </div>
 
       <div class="gojuon-view is-hidden" id="gojuonView"></div>
+      <div class="subpage-view is-hidden" id="practiceView"></div>
+      <div class="subpage-view is-hidden" id="chartView"></div>
+      <div class="subpage-view is-hidden" id="challengeView"></div>
     </div>
 
     <div class="drawer-scrim" id="drawerScrim"></div>
     <div class="toast" id="toast"></div>
 
     <!-- Search Finder Modal -->
-    <div class="modal-backdrop" id="finderModal" role="dialog" aria-modal="true">
+    <div class="modal-backdrop" id="finderModal" role="dialog" aria-modal="true" aria-label="Search">
       <div class="modal-box">
         <div class="finder-input-wrap">
           ${ICONS.search}
-          <input class="finder-input" id="finderInput" type="text" placeholder="${t.finderPlaceholder}" autocomplete="off" />
-          <button class="modal-close" type="button" data-close-modal="finderModal">${ICONS.close}</button>
+          <input class="finder-input" id="finderInput" type="text" placeholder="${escapeHtml(t.finderPlaceholder)}" autocomplete="off" />
+          <button class="modal-close" type="button" data-close-modal="finderModal" aria-label="Close">${ICONS.close}</button>
         </div>
         <div class="finder-list" id="finderList"></div>
-      </div>
-    </div>
-
-    <!-- Cheat Sheet Modal -->
-    <div class="modal-backdrop" id="chartModal" role="dialog" aria-modal="true">
-      <div class="modal-box modal-box--wide">
-        <div class="modal-head">
-          <h2 class="modal-title">${ICONS.chart}<span data-i18n="chartTitle">${t.chartTitle}</span></h2>
-          <button class="modal-close" type="button" data-close-modal="chartModal">${ICONS.close}</button>
-        </div>
-        <div class="modal-body" id="chartBody"></div>
-      </div>
-    </div>
-
-    <!-- Practice Drill Modal -->
-    <div class="modal-backdrop" id="practiceModal" role="dialog" aria-modal="true">
-      <div class="modal-box">
-        <div class="modal-head">
-          <h2 class="modal-title">${ICONS.practice}<span data-i18n="practiceTitle">${t.practiceTitle}</span></h2>
-          <button class="modal-close" type="button" data-close-modal="practiceModal">${ICONS.close}</button>
-        </div>
-        <div class="modal-body" id="practiceBody"></div>
+        <div class="finder-footer" data-i18n="finderKbdHint">${escapeHtml(t.finderKbdHint)}</div>
       </div>
     </div>
   `;
@@ -459,20 +537,48 @@ function renderSidebar(): void {
         const isDone = state.completedSlugs.has(l.slug);
         return `<button class="lesson-link ${isActive ? 'is-active' : ''} ${isDone ? 'is-done' : ''}" type="button" data-lesson-slug="${l.slug}">
           <span class="lesson-link__icon">${isDone ? ICONS.checkCircle : ICONS.doc}</span>
-          <span class="lesson-link__label">${l.title}</span>
+          <span class="lesson-link__label">${escapeHtml(l.title)}</span>
         </button>`;
       })
       .join('');
 
-    return `<div class="chapter-group ${isOpen ? 'is-open' : ''}">
+    return `<div class="chapter-group ${isOpen ? 'is-open' : ''}" data-chapter-id="${ch.id}">
       <button class="chapter-btn" type="button" data-toggle-chapter="${ch.id}">
         <span class="chapter-btn__chev">${ICONS.chevRight}</span>
-        <span class="chapter-btn__title">${ch.number}. ${ch.title}</span>
+        <span class="chapter-btn__title">${escapeHtml(ch.number)}. ${escapeHtml(ch.title)}</span>
         <span class="chapter-btn__ratio">${doneCount}/${ch.lessons.length}</span>
       </button>
       <div class="tree__fold"><div class="tree__fold-inner">${lessonsHtml}</div></div>
     </div>`;
   }).join('');
+
+  syncSidebarState();
+}
+
+/** Updates active/done/open classes and progress bar without tearing down #chapterTree DOM. */
+function syncSidebarState(): void {
+  const tree = document.getElementById('chapterTree')!;
+  CHAPTERS.forEach((ch) => {
+    const groupEl = tree.querySelector<HTMLElement>(`[data-chapter-id="${ch.id}"]`);
+    if (!groupEl) return;
+    groupEl.classList.toggle('is-open', state.openChapters.has(ch.id));
+    const doneCount = ch.lessons.filter((l) => state.completedSlugs.has(l.slug)).length;
+    const ratioEl = groupEl.querySelector('.chapter-btn__ratio');
+    if (ratioEl) ratioEl.textContent = `${doneCount}/${ch.lessons.length}`;
+  });
+
+  tree.querySelectorAll<HTMLElement>('[data-lesson-slug]').forEach((btn) => {
+    const slug = btn.dataset.lessonSlug!;
+    const isActive = slug === state.lessonSlug;
+    const isDone = state.completedSlugs.has(slug);
+    btn.classList.toggle('is-active', isActive);
+    btn.classList.toggle('is-done', isDone);
+    const icon = btn.querySelector('.lesson-link__icon');
+    if (icon) {
+      const targetSvg = isDone ? ICONS.checkCircle : ICONS.doc;
+      if (icon.innerHTML !== targetSvg) icon.innerHTML = targetSvg;
+    }
+  });
 
   const sidebar = document.getElementById('sidebar')!;
   const scrim = document.getElementById('drawerScrim')!;
@@ -494,8 +600,8 @@ function renderLessonHeaderAndVerbs(): void {
   document.getElementById('lessonTitle')!.textContent = lesson.title;
   document.getElementById('lessonTrail')!.innerHTML = `
     <div class="trail__meta">
-      <div class="trail__chap"><span class="trail__num">${chapter.number}</span><span>${chapter.title}</span></div>
-      <div class="trail__sub">${t.lessonCounter(indexInChapter + 1, chapter.lessons.length)}</div>
+      <div class="trail__chap"><span class="trail__num">${chapter.number}</span><span>${escapeHtml(chapter.title)}</span></div>
+      <div class="trail__sub">${escapeHtml(t.lessonCounter(indexInChapter + 1, chapter.lessons.length))}</div>
     </div>
     ${renderStairsSvg(indexInChapter, chapter.lessons.length)}
   `;
@@ -505,7 +611,8 @@ function renderLessonHeaderAndVerbs(): void {
     .map((id) => {
       const v = getVerb(id);
       const active = v.id === state.verbId;
-      return `<button class="verb-pill ${active ? 'is-active' : ''}" type="button" data-verb-id="${v.id}" title="${v.meaningZh}">${v.kanji}</button>`;
+      const title = state.lang === 'ja' ? v.meaningJa : v.meaningZh;
+      return `<button class="verb-pill ${active ? 'is-active' : ''}" type="button" data-verb-id="${v.id}" title="${escapeHtml(title)}">${escapeHtml(v.kanji)}</button>`;
     })
     .join('');
 }
@@ -532,7 +639,7 @@ function renderLessonContent(): void {
       const isActive = idx === state.stepIndex;
       return `<button class="steps__item ${isDone ? 'is-done' : ''} ${isActive ? 'is-active' : ''}" type="button" data-step-idx="${idx}">
         <span class="steps__dot">${idx + 1}</span>
-        <span class="steps__label">${s.title}</span>
+        <span class="steps__label">${escapeHtml(s.title)}</span>
       </button>`;
     })
     .join('');
@@ -550,15 +657,15 @@ function renderLessonContent(): void {
     ? `<div class="note">
         <div class="note__icon">${ICONS.bulb}</div>
         <div>
-          <div class="note__label">${step.note.label}</div>
-          <div class="note__text">${step.note.text}</div>
+          <div class="note__label">${escapeHtml(step.note.label)}</div>
+          <div class="note__text">${escapeHtml(step.note.text)}</div>
         </div>
       </div>`
     : '';
 
   document.getElementById('stepBodyWrap')!.innerHTML = `
     <div class="step-card__content ${state.lastNavDir === 'back' ? 'is-back' : ''}">
-      <h2 class="step-card__title">${step.title}</h2>
+      <h2 class="step-card__title">${escapeHtml(step.title)}</h2>
       <div class="step-card__text">${step.paragraphs.map((p) => `<p>${p}</p>`).join('')}</div>
       ${noteHtml}
     </div>
@@ -593,34 +700,86 @@ function renderLessonContent(): void {
     .map(
       (r) => `<div class="mem-row ${r.highlight ? 'is-here' : ''}">
         <div class="mem-row__left">
-          <span class="mem-row__key">${r.key}</span>
-          ${r.sub ? `<span class="mem-row__sub">${r.sub}</span>` : ''}
+          <span class="mem-row__key">${escapeHtml(r.key)}</span>
+          ${r.sub ? `<span class="mem-row__sub">${escapeHtml(r.sub)}</span>` : ''}
         </div>
-        <span class="mem-row__val">${r.value}</span>
+        <span class="mem-row__val">${escapeHtml(r.value)}</span>
       </div>`
     )
     .join('');
 
-  // Keep sidebar completion indicators in sync
-  renderSidebar();
+  syncSidebarState();
 }
 
 function renderGojuonView(): void {
   const container = document.getElementById('gojuonView')!;
-  container.innerHTML = renderGojuonPageHtml(state.gojuon, ICONS.speaker);
+  container.innerHTML = renderGojuonPageHtml(state.gojuon, ICONS.speaker, state.lang);
+}
+
+function renderPracticeView(): void {
+  const container = document.getElementById('practiceView')!;
+  container.innerHTML = renderPracticePageHtml(state.practice, ICONS.speaker, state.lang);
+  if (state.practice.mode === 'input' && state.practice.answered === null) {
+    window.setTimeout(() => document.getElementById('practiceAnswerInput')?.focus(), 20);
+  }
+}
+
+function renderChartView(): void {
+  const container = document.getElementById('chartView')!;
+  container.innerHTML = renderChartPageHtml(state.chart, state.lang);
+}
+
+function renderChallengeView(): void {
+  const container = document.getElementById('challengeView')!;
+  container.innerHTML = renderChallengePageHtml(state.challenge, ICONS.speaker, state.lang);
+}
+
+function syncNavActiveState(): void {
+  const p = state.activePage;
+  document.getElementById('navLearnBtn')!.classList.toggle('is-active', p === 'learn');
+  document.getElementById('navGojuonBtn')!.classList.toggle('is-active', p === 'gojuon');
+  document.getElementById('openPracticeBtn')!.classList.toggle('is-active', p === 'practice');
+  document.getElementById('openChartBtn')!.classList.toggle('is-active', p === 'chart');
+  document.getElementById('challengeBtn')!.classList.toggle('is-active', p === 'challenge');
+  document.querySelector('[data-mobile-nav="learn"]')?.classList.toggle('is-active', p === 'learn');
+  document.querySelector('[data-mobile-nav="gojuon"]')?.classList.toggle('is-active', p === 'gojuon');
+  document.querySelector('[data-mobile-nav="practice"]')?.classList.toggle('is-active', p === 'practice');
+  document.querySelector('[data-mobile-nav="chart"]')?.classList.toggle('is-active', p === 'chart');
+  document.querySelector('[data-mobile-nav="challenge"]')?.classList.toggle('is-active', p === 'challenge');
 }
 
 function renderAll(): void {
-  const isGojuon = state.activePage === 'gojuon';
-  document.querySelector('.workspace')!.classList.toggle('is-hidden', isGojuon);
-  document.getElementById('gojuonView')!.classList.toggle('is-hidden', !isGojuon);
-  document.getElementById('navLearnBtn')!.classList.toggle('is-active', !isGojuon);
-  document.getElementById('navGojuonBtn')!.classList.toggle('is-active', isGojuon);
+  const p = state.activePage;
+  appRoot.querySelector('.app')?.classList.toggle('is-gojuon-active', p === 'gojuon');
+  appRoot.querySelector('.app')?.classList.toggle('is-chart-active', p === 'chart');
+  appRoot
+    .querySelector('.app')
+    ?.classList.toggle('is-subpage-active', p === 'practice' || p === 'chart' || p === 'challenge');
+  document.querySelector('.workspace')!.classList.toggle('is-hidden', p !== 'learn');
+  document.getElementById('gojuonView')!.classList.toggle('is-hidden', p !== 'gojuon');
+  document.getElementById('practiceView')!.classList.toggle('is-hidden', p !== 'practice');
+  document.getElementById('chartView')!.classList.toggle('is-hidden', p !== 'chart');
+  document.getElementById('challengeView')!.classList.toggle('is-hidden', p !== 'challenge');
+  syncNavActiveState();
 
-  if (isGojuon) {
+  if (p === 'gojuon') {
     renderGojuonView();
+    syncSidebarState();
+  } else if (p === 'practice') {
+    renderPracticeView();
+    syncSidebarState();
+  } else if (p === 'chart') {
+    renderChartView();
+    syncSidebarState();
+  } else if (p === 'challenge') {
+    if (state.challenge.status === 'running' && state.challenge.timerId === undefined) {
+      startChallenge();
+    } else {
+      renderChallengeView();
+    }
+    syncSidebarState();
   } else {
-    renderSidebar();
+    syncSidebarState();
     renderLessonHeaderAndVerbs();
     renderLessonContent();
   }
@@ -628,6 +787,7 @@ function renderAll(): void {
 
 function applyUiLanguage(): void {
   const t = UI_STRINGS[state.lang];
+  document.documentElement.lang = state.lang === 'ja' ? 'ja' : 'zh-CN';
   document.getElementById('langCode')!.textContent = state.lang.toUpperCase();
   document.querySelectorAll<HTMLElement>('[data-i18n]').forEach((node) => {
     const key = node.dataset.i18n as keyof typeof t;
@@ -641,77 +801,175 @@ function applyUiLanguage(): void {
   document.querySelectorAll<HTMLElement>('.lang-opt').forEach((btn) => {
     btn.classList.toggle('is-active', btn.dataset.lang === state.lang);
   });
+
+  state.practice.question = createPracticeQuestion(state.lang);
+  state.practice.answered = null;
+  state.practice.isCorrect = false;
+  state.challenge.question = createPracticeQuestion(state.lang);
+
+  renderSidebar();
+  if (state.activePage === 'gojuon') {
+    renderGojuonView();
+  } else if (state.activePage === 'practice') {
+    renderPracticeView();
+  } else if (state.activePage === 'chart') {
+    renderChartView();
+  } else if (state.activePage === 'challenge') {
+    renderChallengeView();
+  }
   renderLessonHeaderAndVerbs();
   renderLessonContent();
+
+  if (document.getElementById('finderModal')?.classList.contains('is-open')) {
+    const finderInput = document.getElementById('finderInput') as HTMLInputElement;
+    document.getElementById('finderList')!.innerHTML = renderFinderResults(finderInput.value, state.lang);
+  }
 }
 
 /* ==========================================================================
-   Practice Modal Renderer
+   Practice State Updater & Challenge Modal Renderer
    ========================================================================== */
-function renderPracticeBody(): void {
+function recordPracticeAnswer(choice: string, isCorrect: boolean): void {
+  const q = state.practice.question;
+  state.practice.answered = choice;
+  state.practice.isCorrect = isCorrect;
+  state.practice.total += 1;
+  if (isCorrect) {
+    state.practice.correct += 1;
+    state.practice.streak += 1;
+    if (state.practice.streak > state.practice.bestStreak) {
+      state.practice.bestStreak = state.practice.streak;
+    }
+  } else {
+    state.practice.streak = 0;
+  }
+  state.practice.history.unshift({
+    verbKanji: q.verb.kanji,
+    targetLabel: q.targetLabel,
+    answerText: q.answerText,
+    answerReading: q.answerReading,
+    lessonSlug: q.lessonSlug,
+    isCorrect,
+  });
+  if (state.practice.history.length > 6) {
+    state.practice.history.length = 6;
+  }
+  renderPracticeView();
+}
+
+function stopChallengeTimer(): void {
+  if (state.challenge.timerId !== undefined) {
+    window.clearInterval(state.challenge.timerId);
+    state.challenge.timerId = undefined;
+  }
+}
+
+function updateChallengeCountdownDom(): void {
   const t = UI_STRINGS[state.lang];
-  const { question, answered, total, correct } = state.practice;
-  const isCorrect = answered === question.answerText;
+  const timerEl = document.getElementById('challengeTimerText');
+  const fillEl = document.getElementById('challengeTimerFill');
+  const isUrgent = state.challenge.timeLeft <= 10;
+  if (timerEl) {
+    timerEl.textContent = t.challengeTimeLeft(state.challenge.timeLeft);
+    timerEl.classList.toggle('is-urgent', isUrgent);
+  }
+  if (fillEl) {
+    const pct = Math.max(0, Math.min(100, Math.round((state.challenge.timeLeft / CHALLENGE_DURATION_SEC) * 100)));
+    fillEl.style.width = `${pct}%`;
+    fillEl.classList.toggle('is-urgent', isUrgent);
+  }
+}
 
-  const optsHtml = question.options
-    .map((opt) => {
-      let cls = 'practice-opt';
-      if (answered !== null) {
-        if (opt === question.answerText) cls += ' is-correct';
-        else if (opt === answered) cls += ' is-wrong';
+function startChallenge(): void {
+  stopChallengeTimer();
+  state.challenge.status = 'running';
+  state.challenge.timeLeft = CHALLENGE_DURATION_SEC;
+  state.challenge.score = 0;
+  state.challenge.total = 0;
+  state.challenge.streak = 0;
+  state.challenge.maxStreak = 0;
+  state.challenge.lastResult = null;
+  state.challenge.question = createPracticeQuestion(state.lang);
+  if (state.activePage === 'challenge') {
+    renderChallengeView();
+  }
+
+  state.challenge.timerId = window.setInterval(() => {
+    state.challenge.timeLeft -= 1;
+    if (state.challenge.timeLeft <= 0) {
+      state.challenge.timeLeft = 0;
+      state.challenge.status = 'finished';
+      stopChallengeTimer();
+      if (state.challenge.score > state.challenge.best) {
+        state.challenge.best = state.challenge.score;
+        saveBestScore(state.challenge.best);
       }
-      return `<button class="${cls}" type="button" data-practice-opt="${opt}" ${answered ? 'disabled' : ''}>${opt}</button>`;
-    })
-    .join('');
-
-  const feedbackHtml =
-    answered !== null
-      ? `<div class="practice-feedback">
-          <strong>${isCorrect ? '回答正确！' : `正确答案是：${question.answerText}`}</strong>
-          <span style="color:var(--ink-3);margin-left:6px;">读音：${question.answerReading}（${question.verb.rowLabel}）</span>
-          <div style="margin-top:8px;display:flex;gap:8px;justify-content:flex-end;">
-            <button class="cheat-jump" type="button" data-jump-slug="${question.lessonSlug}">复习对应课程</button>
-            <button class="btn btn--primary" style="flex:0 0 auto;height:34px;" type="button" id="nextQuestionBtn">${t.practiceNext}</button>
-          </div>
-        </div>`
-      : '';
-
-  document.getElementById('practiceBody')!.innerHTML = `
-    <div class="practice-card">
-      <div style="display:flex;justify-content:space-between;align-items:center;font-size:12.5px;color:var(--ink-3);">
-        <span>选择正确的变形形式</span>
-        <strong>${t.practiceScore(correct, total)}</strong>
-      </div>
-      <div class="practice-prompt">
-        <div class="practice-meta">${question.verb.rowLabel} · ${question.verb.meaningZh}（${question.verb.reading}）</div>
-        <div class="practice-verb">${question.verb.kanji}</div>
-        <span class="practice-target">请变形为：${question.targetLabel}</span>
-      </div>
-      <div class="practice-options">${optsHtml}</div>
-      ${feedbackHtml}
-    </div>
-  `;
+      if (state.activePage === 'challenge') {
+        renderChallengeView();
+      }
+      return;
+    }
+    if (state.activePage === 'challenge') {
+      updateChallengeCountdownDom();
+    }
+  }, 1000);
 }
 
 /* ==========================================================================
    Modal & Event Wiring
    ========================================================================== */
+let lastFocusedBeforeModal: HTMLElement | null = null;
+
 function openModal(id: string): void {
-  document.getElementById(id)?.classList.add('is-open');
+  lastFocusedBeforeModal = document.activeElement as HTMLElement | null;
+  const modal = document.getElementById(id);
+  if (!modal) return;
+  modal.classList.add('is-open');
+  const firstFocus = modal.querySelector<HTMLElement>('input, button:not([data-close-modal])') ?? modal.querySelector<HTMLElement>('button');
+  window.setTimeout(() => firstFocus?.focus(), 20);
 }
 
 function closeModal(id: string): void {
   document.getElementById(id)?.classList.remove('is-open');
+  if (!document.querySelector('.modal-backdrop.is-open')) {
+    lastFocusedBeforeModal?.focus?.();
+    lastFocusedBeforeModal = null;
+  }
 }
 
 function closeAllModals(): void {
   document.querySelectorAll('.modal-backdrop.is-open').forEach((m) => m.classList.remove('is-open'));
+  lastFocusedBeforeModal?.focus?.();
+  lastFocusedBeforeModal = null;
+}
+
+function moveFinderSelection(delta: number): void {
+  const list = document.getElementById('finderList');
+  if (!list) return;
+  const items = Array.from(list.querySelectorAll<HTMLElement>('.finder-item'));
+  if (items.length === 0) return;
+  const currentIdx = items.findIndex((el) => el.classList.contains('is-selected'));
+  const nextIdx =
+    currentIdx === -1
+      ? 0
+      : (currentIdx + delta + items.length) % items.length;
+  items.forEach((el, idx) => el.classList.toggle('is-selected', idx === nextIdx));
+  items[nextIdx].scrollIntoView({ block: 'nearest' });
 }
 
 function bindEvents(): void {
-  // Sidebar chapter toggles & lesson links
-  document.getElementById('chapterTree')!.addEventListener('click', (e) => {
+  // Sidebar chapter toggles, lesson links, and mobile nav
+  document.getElementById('sidebar')!.addEventListener('click', (e) => {
     const target = e.target as HTMLElement;
+    const mobileNavBtn = target.closest<HTMLElement>('[data-mobile-nav]');
+    if (mobileNavBtn) {
+      const action = mobileNavBtn.dataset.mobileNav as PageId | undefined;
+      if (action) {
+        switchPage(action);
+      }
+      return;
+    }
+
     const chBtn = target.closest<HTMLElement>('[data-toggle-chapter]');
     if (chBtn) {
       const chId = chBtn.dataset.toggleChapter!;
@@ -720,9 +978,10 @@ function bindEvents(): void {
       } else {
         state.openChapters = new Set([chId]);
       }
-      renderSidebar();
+      syncSidebarState();
       return;
     }
+
     const lessonBtn = target.closest<HTMLElement>('[data-lesson-slug]');
     if (lessonBtn) {
       navigateToLesson(lessonBtn.dataset.lessonSlug!, 0);
@@ -732,11 +991,15 @@ function bindEvents(): void {
   // Mobile drawer
   document.getElementById('menuToggle')!.addEventListener('click', () => {
     state.sidebarOpen = !state.sidebarOpen;
-    renderSidebar();
+    syncSidebarState();
   });
   document.getElementById('drawerScrim')!.addEventListener('click', () => {
     state.sidebarOpen = false;
-    renderSidebar();
+    syncSidebarState();
+  });
+  document.getElementById('drawerCloseBtn')!.addEventListener('click', () => {
+    state.sidebarOpen = false;
+    syncSidebarState();
   });
 
   // Example verb switcher on stage
@@ -849,19 +1112,37 @@ function bindEvents(): void {
     }
   });
 
-  // Topbar modals & toast
-  document.getElementById('challengeBtn')!.addEventListener('click', () => {
-    showToast(UI_STRINGS[state.lang].toastChallenge);
+  // Topbar primary pages
+  document.getElementById('challengeBtn')!.addEventListener('click', () => switchPage('challenge'));
+  document.getElementById('openChartBtn')!.addEventListener('click', () => switchPage('chart'));
+  document.getElementById('openPracticeBtn')!.addEventListener('click', () => switchPage('practice'));
+
+  // Chart single-page filter & search
+  const chartView = document.getElementById('chartView')!;
+  chartView.addEventListener('click', (e) => {
+    const filterBtn = (e.target as HTMLElement).closest<HTMLElement>('[data-chart-filter]');
+    if (!filterBtn) return;
+    state.chart.filter = filterBtn.dataset.chartFilter as ChartGroupFilter;
+    renderChartView();
+  });
+  chartView.addEventListener('input', (e) => {
+    const input = e.target as HTMLInputElement;
+    if (input.id !== 'chartSearchInput') return;
+    state.chart.query = input.value;
+    const tbody = document.getElementById('chartTableBody');
+    if (tbody) tbody.innerHTML = renderChartRowsHtml(state.chart, state.lang);
   });
 
-  document.getElementById('openChartBtn')!.addEventListener('click', () => {
-    document.getElementById('chartBody')!.innerHTML = renderCheatSheetBody();
-    openModal('chartModal');
-  });
-
-  document.getElementById('openPracticeBtn')!.addEventListener('click', () => {
-    renderPracticeBody();
-    openModal('practiceModal');
+  // Practice single-page typed input form submission
+  document.getElementById('practiceView')!.addEventListener('submit', (e) => {
+    if ((e.target as HTMLElement).id !== 'practiceInputForm') return;
+    e.preventDefault();
+    if (state.practice.answered !== null) return;
+    const inputEl = document.getElementById('practiceAnswerInput') as HTMLInputElement | null;
+    if (!inputEl) return;
+    const raw = inputEl.value.trim();
+    if (!raw) return;
+    recordPracticeAnswer(raw, isPracticeInputCorrect(raw, state.practice.question));
   });
 
   const finderInput = document.getElementById('finderInput') as HTMLInputElement;
@@ -870,14 +1151,32 @@ function bindEvents(): void {
     finderInput.value = '';
     finderList.innerHTML = renderFinderResults('', state.lang);
     openModal('finderModal');
-    window.setTimeout(() => finderInput.focus(), 30);
   };
   document.getElementById('openFinderBtn')!.addEventListener('click', openFinder);
   finderInput.addEventListener('input', () => {
     finderList.innerHTML = renderFinderResults(finderInput.value, state.lang);
   });
+  finderInput.addEventListener('keydown', (e) => {
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      moveFinderSelection(1);
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      moveFinderSelection(-1);
+    } else if (e.key === 'Enter') {
+      const selected =
+        finderList.querySelector<HTMLElement>('.finder-item.is-selected') ??
+        finderList.querySelector<HTMLElement>('.finder-item');
+      const slug = selected?.dataset.jumpSlug;
+      if (slug) {
+        e.preventDefault();
+        closeAllModals();
+        navigateToLesson(slug, 0);
+      }
+    }
+  });
 
-  // Modal jump links & close buttons
+  // Global modal interactions, jump links, speak triggers, practice/challenge actions
   document.addEventListener('click', (e) => {
     const target = e.target as HTMLElement;
     const closeBtn = target.closest<HTMLElement>('[data-close-modal]');
@@ -889,27 +1188,72 @@ function bindEvents(): void {
       closeAllModals();
       return;
     }
+    const speakTextBtn = target.closest<HTMLElement>('[data-speak-text]');
+    if (speakTextBtn) {
+      speakJapanese(speakTextBtn.dataset.speakText!, speakTextBtn);
+      return;
+    }
     const jumpBtn = target.closest<HTMLElement>('[data-jump-slug]');
     if (jumpBtn) {
       closeAllModals();
       navigateToLesson(jumpBtn.dataset.jumpSlug!, 0);
       return;
     }
+    const practiceModeBtn = target.closest<HTMLElement>('[data-practice-mode]');
+    if (practiceModeBtn) {
+      const nextMode = practiceModeBtn.dataset.practiceMode as PracticeMode;
+      if (nextMode !== state.practice.mode) {
+        state.practice.mode = nextMode;
+        state.practice.question = createPracticeQuestion(state.lang);
+        state.practice.answered = null;
+        state.practice.isCorrect = false;
+        renderPracticeView();
+      }
+      return;
+    }
     const practiceOpt = target.closest<HTMLElement>('[data-practice-opt]');
     if (practiceOpt && state.practice.answered === null) {
       const choice = practiceOpt.dataset.practiceOpt!;
-      state.practice.answered = choice;
-      state.practice.total += 1;
-      if (choice === state.practice.question.answerText) {
-        state.practice.correct += 1;
-      }
-      renderPracticeBody();
+      recordPracticeAnswer(choice, choice === state.practice.question.answerText);
       return;
     }
     if (target.closest('#nextQuestionBtn')) {
-      state.practice.question = createPracticeQuestion();
+      state.practice.question = createPracticeQuestion(state.lang);
       state.practice.answered = null;
-      renderPracticeBody();
+      state.practice.isCorrect = false;
+      renderPracticeView();
+      return;
+    }
+    if (target.closest('#startChallengeBtn')) {
+      startChallenge();
+      return;
+    }
+    const challengeOpt = target.closest<HTMLElement>('[data-challenge-opt]');
+    if (challengeOpt && state.challenge.status === 'running') {
+      const choice = challengeOpt.dataset.challengeOpt!;
+      const prevQ = state.challenge.question;
+      const ok = choice === prevQ.answerText;
+      state.challenge.total += 1;
+      if (ok) {
+        state.challenge.score += 1;
+        state.challenge.streak += 1;
+        if (state.challenge.streak > state.challenge.maxStreak) {
+          state.challenge.maxStreak = state.challenge.streak;
+        }
+        if (state.challenge.score > state.challenge.best) {
+          state.challenge.best = state.challenge.score;
+          saveBestScore(state.challenge.best);
+        }
+      } else {
+        state.challenge.streak = 0;
+      }
+      state.challenge.lastResult = {
+        verbKanji: prevQ.verb.kanji,
+        answerText: prevQ.answerText,
+        isCorrect: ok,
+      };
+      state.challenge.question = createPracticeQuestion(state.lang);
+      renderChallengeView();
     }
   });
 
@@ -921,6 +1265,10 @@ function bindEvents(): void {
       return;
     }
     if (e.key === 'Escape') {
+      if (state.sidebarOpen) {
+        state.sidebarOpen = false;
+        syncSidebarState();
+      }
       closeAllModals();
       return;
     }
@@ -938,8 +1286,8 @@ function bindEvents(): void {
 
   window.addEventListener('hashchange', () => {
     const route = parseHash();
-    if (route.page === 'gojuon') {
-      if (state.activePage !== 'gojuon') switchPage('gojuon');
+    if (route.page !== 'learn') {
+      if (state.activePage !== route.page) switchPage(route.page);
     } else if (state.activePage !== 'learn' || route.slug !== state.lessonSlug || route.stepIndex !== state.stepIndex) {
       navigateToLesson(route.slug, route.stepIndex);
     }
@@ -950,6 +1298,7 @@ function bindEvents(): void {
    Bootstrap
    ========================================================================== */
 mountShell();
+renderSidebar();
 bindEvents();
 syncHash();
 markCurrentIfLast();

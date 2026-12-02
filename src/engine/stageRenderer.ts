@@ -34,6 +34,15 @@ function pts(points: Array<[number, number]>): string {
   return points.map(([x, y]) => `${x},${y}`).join(' ');
 }
 
+/** Estimates SVG pill/badge width based on CJK vs ASCII character widths. */
+function estimateTextPillWidth(text: string, minWidth = 54, padding = 20, cjkUnit = 11.5): number {
+  let width = 0;
+  for (const ch of text) {
+    width += ch.charCodeAt(0) > 127 ? cjkUnit : cjkUnit * 0.58;
+  }
+  return Math.max(minWidth, Math.round(width + padding));
+}
+
 function buildSharedDefs(): SVGDefsElement {
   const defs = el('defs');
 
@@ -141,13 +150,10 @@ function drawIsoCube(opts: {
       ? 'url(#darkHatch)'
       : 'var(--iso-right)';
 
-  const topFill =
-    variant === 'dark'
-      ? '#2a2b2f'
-      : 'var(--iso-top)';
+  const topFill = variant === 'dark' ? 'var(--iso-dark-top)' : 'var(--iso-top)';
 
-  const leftFill = variant === 'dark' ? '#1c1d21' : 'var(--iso-left)';
-  const strokeColor = variant === 'dark' ? '#454852' : 'var(--iso-stroke)';
+  const leftFill = variant === 'dark' ? 'var(--iso-dark-left)' : 'var(--iso-left)';
+  const strokeColor = variant === 'dark' ? 'var(--iso-dark-stroke)' : 'var(--iso-stroke)';
 
   // Front-left face (p00 -> p10 -> t10 -> t00)
   g.appendChild(
@@ -185,7 +191,8 @@ function drawIsoCube(opts: {
   // Center text on top face
   const cx = (t00[0] + t11[0]) / 2;
   const cy = (t00[1] + t11[1]) / 2;
-  const fontSize = text.length >= 4 ? 14 : text.length === 3 ? 16 : 20;
+  const len = text.length;
+  const fontSize = len >= 6 ? 13 : len >= 4 ? 15.5 : len === 3 ? 18 : 22;
   const textNode = el(
     'text',
     {
@@ -205,16 +212,14 @@ function drawIsoCube(opts: {
 function renderStripMode(svg: SVGSVGElement, state: StageState): void {
   const slots: StageSlot[] = state.slots ?? [];
   const count = Math.max(slots.length, 2);
-  const slotU = 74;
+  const slotU = 78;
   const padU = 14;
   const stripLength = count * slotU + padU * 2;
-  const stripWidth = 86;
-  const stripDepth = 22;
+  const stripWidth = 90;
+  const stripDepth = 25;
 
-  // Center the strip horizontally in viewBox 0 0 760 440
-  const totalSpanX = (stripLength + stripWidth) * 0.866;
-  const originX = Math.max(100, (760 - totalSpanX) / 2 + 12);
-  const originY = 195 - (count - 3) * 10;
+  const originX = 160;
+  const originY = 185;
 
   const baseG = el('g', { class: 'iso-base' });
 
@@ -227,11 +232,16 @@ function renderStripMode(svg: SVGSVGElement, state: StageState): void {
   const d10: [number, number] = [b10[0], b10[1] + stripDepth];
   const d11: [number, number] = [b11[0], b11[1] + stripDepth];
 
+  let minX = b00[0] - 24;
+  let maxX = b11[0] + 24;
+  let minY = b01[1] - 46;
+  let maxY = d10[1] + 20;
+
   // Dark front beveled face
   baseG.appendChild(
     el('polygon', {
       points: pts([b00, b10, d10, d00]),
-      fill: '#1e293b',
+      fill: 'var(--iso-strip-front)',
       stroke: 'var(--iso-stroke)',
       'stroke-width': 2,
       'stroke-linejoin': 'round',
@@ -295,7 +305,7 @@ function renderStripMode(svg: SVGSVGElement, state: StageState): void {
         x: edgePt[0],
         y: edgePt[1] + stripDepth * 0.56,
         fill: '#f8fafc',
-        'font-size': 10.5,
+        'font-size': 12,
         'font-weight': 700,
         'text-anchor': 'middle',
         'dominant-baseline': 'central',
@@ -333,7 +343,7 @@ function renderStripMode(svg: SVGSVGElement, state: StageState): void {
               x: centerTop[0],
               y: centerTop[1],
               fill: 'var(--ink-3)',
-              'font-size': 15,
+              'font-size': 17,
               'font-weight': 700,
               'text-anchor': 'middle',
               'dominant-baseline': 'central',
@@ -350,27 +360,30 @@ function renderStripMode(svg: SVGSVGElement, state: StageState): void {
     if (slot.pin) {
       const anchorX = edgePt[0];
       const anchorY = edgePt[1] + stripDepth + 2;
-      const pinY = anchorY + 34;
+      const pinY = anchorY + 36;
       const pinG = el('g', { class: 'iso-label-tag', style: `animation-delay: ${idx * 90 + 120}ms` });
       pinG.appendChild(
         el('line', {
           x1: anchorX,
           y1: anchorY,
           x2: anchorX,
-          y2: pinY - 12,
+          y2: pinY - 13,
           stroke: 'var(--ink-3)',
-          'stroke-width': 1.4,
+          'stroke-width': 1.5,
         })
       );
       pinG.appendChild(el('circle', { cx: anchorX, cy: anchorY, r: 2.5, fill: 'var(--ink-3)' }));
 
-      const pillW = Math.max(54, slot.pin.length * 12 + 20);
+      const pillW = estimateTextPillWidth(slot.pin, 60, 22, 12.5);
+      minX = Math.min(minX, anchorX - pillW / 2 - 10);
+      maxX = Math.max(maxX, anchorX + pillW / 2 + 10);
+      maxY = Math.max(maxY, pinY + 20);
       pinG.appendChild(
         el('rect', {
           x: anchorX - pillW / 2,
-          y: pinY - 12,
+          y: pinY - 13,
           width: pillW,
-          height: 24,
+          height: 26,
           rx: 7,
           fill: slot.highlight === 'coral' ? 'var(--coral)' : 'var(--ink)',
         })
@@ -382,7 +395,7 @@ function renderStripMode(svg: SVGSVGElement, state: StageState): void {
             x: anchorX,
             y: pinY,
             fill: '#ffffff',
-            'font-size': 11.5,
+            'font-size': 12.5,
             'font-weight': 700,
             'text-anchor': 'middle',
             'dominant-baseline': 'central',
@@ -400,7 +413,8 @@ function renderStripMode(svg: SVGSVGElement, state: StageState): void {
     const [x1, y1] = slotTopCenters[state.arrow.from];
     const [x2, y2] = slotTopCenters[state.arrow.to];
     const midX = (x1 + x2) / 2;
-    const ctrlY = Math.min(y1, y2) - 56;
+    const ctrlY = Math.min(y1, y2) - 58;
+    minY = Math.min(minY, ctrlY - 12);
 
     svg.appendChild(el('circle', { cx: x1, cy: y1 - 8, r: 3.5, fill: 'var(--ink)' }));
     svg.appendChild(
@@ -415,19 +429,22 @@ function renderStripMode(svg: SVGSVGElement, state: StageState): void {
     );
 
     if (state.arrow.label) {
-      const labelW = Math.max(76, state.arrow.label.length * 11 + 22);
+      const labelW = estimateTextPillWidth(state.arrow.label, 84, 24, 12.5);
       const pillY = ctrlY + 14;
+      minX = Math.min(minX, midX - labelW / 2 - 10);
+      maxX = Math.max(maxX, midX + labelW / 2 + 10);
+      minY = Math.min(minY, pillY - 22);
       const badgeG = el('g', { class: 'iso-label-tag' });
       badgeG.appendChild(
         el('rect', {
           x: midX - labelW / 2,
-          y: pillY - 13,
+          y: pillY - 14,
           width: labelW,
-          height: 25,
+          height: 28,
           rx: 8,
           fill: 'var(--paper-raised)',
           stroke: 'var(--coral-300)',
-          'stroke-width': 1.4,
+          'stroke-width': 1.5,
         })
       );
       badgeG.appendChild(
@@ -437,7 +454,7 @@ function renderStripMode(svg: SVGSVGElement, state: StageState): void {
             x: midX,
             y: pillY,
             fill: 'var(--coral-ink)',
-            'font-size': 11.5,
+            'font-size': 13,
             'font-weight': 700,
             'text-anchor': 'middle',
             'dominant-baseline': 'central',
@@ -449,6 +466,15 @@ function renderStripMode(svg: SVGSVGElement, state: StageState): void {
       svg.appendChild(badgeG);
     }
   }
+
+  // Fit tight viewBox around content so blocks & text stay large on mobile
+  const contentW = maxX - minX;
+  const contentH = maxY - minY;
+  const boxW = Math.max(430, contentW);
+  const boxH = Math.max(255, contentH);
+  const boxX = (minX + maxX) / 2 - boxW / 2;
+  const boxY = (minY + maxY) / 2 - boxH / 2;
+  svg.setAttribute('viewBox', `${Math.round(boxX)} ${Math.round(boxY)} ${Math.round(boxW)} ${Math.round(boxH)}`);
 }
 
 /** Mode 2: Isometric 5-Pad Gojuon Vowel Rail (あ段・い段・う段・え段・お段) */
@@ -458,7 +484,7 @@ function renderGojuonMode(svg: SVGSVGElement, state: StageState): void {
 
   const colNames = ['あ段', 'い段', 'う段', 'え段', 'お段'];
   const originX = 115;
-  const originY = 210;
+  const originY = 175;
   const padSize = 68;
   const gap = 14;
 
@@ -483,9 +509,9 @@ function renderGojuonMode(svg: SVGSVGElement, state: StageState): void {
         'text',
         {
           x: stemTagPt[0],
-          y: stemTagPt[1] + 22,
+          y: stemTagPt[1] + 24,
           fill: 'var(--ink-3)',
-          'font-size': 11.5,
+          'font-size': 13,
           'font-weight': 700,
           'text-anchor': 'middle',
         },
@@ -547,7 +573,7 @@ function renderGojuonMode(svg: SVGSVGElement, state: StageState): void {
             x: cx,
             y: cy,
             fill: isSource ? 'var(--coral)' : 'var(--ink-2)',
-            'font-size': 18,
+            'font-size': 21,
             'font-weight': 700,
             'text-anchor': 'middle',
             'dominant-baseline': 'central',
@@ -565,9 +591,9 @@ function renderGojuonMode(svg: SVGSVGElement, state: StageState): void {
         'text',
         {
           x: lblPt[0],
-          y: lblPt[1] + 22,
+          y: lblPt[1] + 24,
           fill: isActive ? 'var(--coral)' : 'var(--ink-3)',
-          'font-size': 11.5,
+          'font-size': 13.5,
           'font-weight': isActive ? 800 : 600,
           'text-anchor': 'middle',
         },
@@ -614,17 +640,20 @@ function renderGojuonMode(svg: SVGSVGElement, state: StageState): void {
     );
   }
 
-  // Optional suffix block & final result banner at bottom-right
+  // Optional suffix block & final result banner at top-right
+  let maxX = 535;
   if (gData.suffix && gData.result) {
-    const rx = 565;
-    const ry = 104;
+    const rx = 475;
+    const ry = 76;
+    const resW = estimateTextPillWidth(gData.result, 196, 44, 17);
+    maxX = Math.max(maxX, rx + resW / 2 + 16);
     const resG = el('g', { class: 'iso-label-tag' });
     resG.appendChild(
       el('rect', {
-        x: rx - 92,
-        y: ry - 26,
-        width: 184,
-        height: 52,
+        x: rx - resW / 2,
+        y: ry - 28,
+        width: resW,
+        height: 56,
         rx: 12,
         fill: 'var(--paper-raised)',
         stroke: 'var(--coral-300)',
@@ -636,9 +665,9 @@ function renderGojuonMode(svg: SVGSVGElement, state: StageState): void {
         'text',
         {
           x: rx,
-          y: ry - 8,
+          y: ry - 10,
           fill: 'var(--ink-3)',
-          'font-size': 11,
+          'font-size': 12.5,
           'font-weight': 700,
           'text-anchor': 'middle',
         },
@@ -650,9 +679,9 @@ function renderGojuonMode(svg: SVGSVGElement, state: StageState): void {
         'text',
         {
           x: rx,
-          y: ry + 12,
+          y: ry + 13,
           fill: 'var(--coral)',
-          'font-size': 18,
+          'font-size': 20,
           'font-weight': 800,
           'text-anchor': 'middle',
           class: 'jp',
@@ -662,28 +691,30 @@ function renderGojuonMode(svg: SVGSVGElement, state: StageState): void {
     );
     svg.appendChild(resG);
   } else if (gData.note) {
-    const noteW = Math.max(220, gData.note.length * 13 + 34);
+    const rx = 465;
+    const noteW = estimateTextPillWidth(gData.note, 230, 38, 13.5);
+    maxX = Math.max(maxX, rx + noteW / 2 + 16);
     const noteG = el('g', { class: 'iso-label-tag' });
     noteG.appendChild(
       el('rect', {
-        x: 565 - noteW / 2,
-        y: 66,
+        x: rx - noteW / 2,
+        y: 54,
         width: noteW,
-        height: 32,
+        height: 36,
         rx: 9,
         fill: 'var(--paper-raised)',
         stroke: 'var(--coral-300)',
-        'stroke-width': 1.3,
+        'stroke-width': 1.4,
       })
     );
     noteG.appendChild(
       el(
         'text',
         {
-          x: 565,
-          y: 82,
+          x: rx,
+          y: 72,
           fill: 'var(--ink-2)',
-          'font-size': 12,
+          'font-size': 13.5,
           'font-weight': 600,
           'text-anchor': 'middle',
           'dominant-baseline': 'central',
@@ -693,6 +724,9 @@ function renderGojuonMode(svg: SVGSVGElement, state: StageState): void {
     );
     svg.appendChild(noteG);
   }
+
+  const minX = gData.stem ? 22 : 95;
+  svg.setAttribute('viewBox', `${minX} 32 ${Math.round(maxX - minX)} 372`);
 }
 
 /** Mode 3: 3-Group Classification Pedestals */
@@ -700,11 +734,12 @@ function renderClassifyMode(svg: SVGSVGElement, state: StageState): void {
   const cData = state.classify;
   if (!cData) return;
 
-  const cardW = 196;
-  const cardH = 198;
-  const gap = 24;
-  const startX = (760 - (cardW * 3 + gap * 2)) / 2;
-  const baseY = 108;
+  const cardW = 216;
+  const cardH = 212;
+  const gap = 18;
+  const viewW = 720;
+  const startX = (viewW - (cardW * 3 + gap * 2)) / 2;
+  const baseY = 42;
 
   cData.cards.forEach((card, i) => {
     const x = startX + i * (cardW + gap);
@@ -759,7 +794,7 @@ function renderClassifyMode(svg: SVGSVGElement, state: StageState): void {
           x: x + cardW / 2,
           y: y + 28,
           fill: card.active ? 'var(--coral-ink)' : 'var(--ink-2)',
-          'font-size': 12.5,
+          'font-size': 14.5,
           'font-weight': 800,
           'text-anchor': 'middle',
           'dominant-baseline': 'central',
@@ -774,9 +809,9 @@ function renderClassifyMode(svg: SVGSVGElement, state: StageState): void {
         'text',
         {
           x: x + cardW / 2,
-          y: y + 84,
+          y: y + 88,
           fill: 'var(--ink)',
-          'font-size': 22,
+          'font-size': 25,
           'font-weight': 800,
           'text-anchor': 'middle',
           'dominant-baseline': 'central',
@@ -791,9 +826,9 @@ function renderClassifyMode(svg: SVGSVGElement, state: StageState): void {
         'text',
         {
           x: x + cardW / 2,
-          y: y + 116,
+          y: y + 122,
           fill: 'var(--ink-3)',
-          'font-size': 12,
+          'font-size': 13.5,
           'font-weight': 600,
           'text-anchor': 'middle',
         },
@@ -804,10 +839,10 @@ function renderClassifyMode(svg: SVGSVGElement, state: StageState): void {
     // Rule footer bar
     g.appendChild(
       el('rect', {
-        x: x + 18,
-        y: y + 142,
-        width: cardW - 36,
-        height: 36,
+        x: x + 16,
+        y: y + 150,
+        width: cardW - 32,
+        height: 40,
         rx: 9,
         fill: card.active ? 'var(--ink)' : 'var(--paper-sunk)',
       })
@@ -817,9 +852,9 @@ function renderClassifyMode(svg: SVGSVGElement, state: StageState): void {
         'text',
         {
           x: x + cardW / 2,
-          y: y + 160,
+          y: y + 170,
           fill: card.active ? 'var(--paper)' : 'var(--ink-2)',
-          'font-size': 12.5,
+          'font-size': 14,
           'font-weight': 700,
           'text-anchor': 'middle',
           'dominant-baseline': 'central',
@@ -836,10 +871,10 @@ function renderClassifyMode(svg: SVGSVGElement, state: StageState): void {
       el(
         'text',
         {
-          x: 380,
-          y: 368,
+          x: viewW / 2,
+          y: 294,
           fill: 'var(--ink-3)',
-          'font-size': 12.5,
+          'font-size': 14,
           'font-weight': 700,
           'text-anchor': 'middle',
         },
@@ -847,6 +882,8 @@ function renderClassifyMode(svg: SVGSVGElement, state: StageState): void {
       )
     );
   }
+
+  svg.setAttribute('viewBox', `0 12 ${viewW} ${cData.footer ? 304 : 268}`);
 }
 
 /** Mode 4: 2x2 Tactile Isometric Comparison Matrix */
@@ -854,14 +891,15 @@ function renderMatrixMode(svg: SVGSVGElement, state: StageState): void {
   const m = state.matrix;
   if (!m) return;
 
+  const viewW = 700;
   svg.appendChild(
     el(
       'text',
       {
-        x: 380,
-        y: 52,
+        x: viewW / 2,
+        y: 34,
         fill: 'var(--ink-2)',
-        'font-size': 14,
+        'font-size': 16,
         'font-weight': 700,
         'text-anchor': 'middle',
       },
@@ -869,12 +907,12 @@ function renderMatrixMode(svg: SVGSVGElement, state: StageState): void {
     )
   );
 
-  const w = 270;
-  const h = 112;
-  const gapX = 28;
-  const gapY = 24;
-  const startX = (760 - (w * 2 + gapX)) / 2;
-  const startY = 84;
+  const w = 314;
+  const h = 124;
+  const gapX = 22;
+  const gapY = 18;
+  const startX = (viewW - (w * 2 + gapX)) / 2;
+  const startY = 58;
 
   m.tiles.forEach((tile, idx) => {
     const col = idx % 2;
@@ -918,9 +956,9 @@ function renderMatrixMode(svg: SVGSVGElement, state: StageState): void {
         'text',
         {
           x: x + 18,
-          y: y + 28,
+          y: y + 30,
           fill: 'var(--ink)',
-          'font-size': 16,
+          'font-size': 18,
           'font-weight': 800,
           class: 'jp',
         },
@@ -929,13 +967,13 @@ function renderMatrixMode(svg: SVGSVGElement, state: StageState): void {
     );
 
     if (tile.tag) {
-      const tw = tile.tag.length * 11 + 18;
+      const tw = estimateTextPillWidth(tile.tag, 48, 20, 12.5);
       g.appendChild(
         el('rect', {
           x: x + w - tw - 14,
           y: y + 12,
           width: tw,
-          height: 22,
+          height: 24,
           rx: 6,
           fill: tile.active ? 'var(--coral-100)' : 'var(--paper-sunk)',
         })
@@ -945,9 +983,9 @@ function renderMatrixMode(svg: SVGSVGElement, state: StageState): void {
           'text',
           {
             x: x + w - tw / 2 - 14,
-            y: y + 23,
+            y: y + 24,
             fill: tile.active ? 'var(--coral-ink)' : 'var(--ink-3)',
-            'font-size': 11,
+            'font-size': 12.5,
             'font-weight': 700,
             'text-anchor': 'middle',
             'dominant-baseline': 'central',
@@ -962,9 +1000,9 @@ function renderMatrixMode(svg: SVGSVGElement, state: StageState): void {
         'text',
         {
           x: x + 18,
-          y: y + 62,
+          y: y + 68,
           fill: tile.active ? 'var(--coral)' : 'var(--ink-2)',
-          'font-size': 21,
+          'font-size': 24,
           'font-weight': 800,
           class: 'jp',
         },
@@ -977,9 +1015,9 @@ function renderMatrixMode(svg: SVGSVGElement, state: StageState): void {
         'text',
         {
           x: x + 18,
-          y: y + 92,
+          y: y + 102,
           fill: 'var(--ink-3)',
-          'font-size': 13,
+          'font-size': 15,
           'font-weight': 600,
           class: 'jp',
         },
@@ -989,11 +1027,15 @@ function renderMatrixMode(svg: SVGSVGElement, state: StageState): void {
 
     svg.appendChild(g);
   });
+
+  svg.setAttribute('viewBox', `0 8 ${viewW} 336`);
 }
 
 export function renderStageSvg(svg: SVGSVGElement, state: StageState): void {
   svg.replaceChildren();
   svg.setAttribute('viewBox', '0 0 760 400');
+  svg.setAttribute('role', 'img');
+  svg.setAttribute('aria-label', state.badge);
   svg.appendChild(buildSharedDefs());
 
   if (state.mode === 'strip') {
