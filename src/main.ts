@@ -35,6 +35,15 @@ import {
 } from './components/challengePage';
 import type { FormulaLine, Lang, Theme } from './types';
 import { escapeHtml } from './utils/html';
+import {
+  canNativeInstall,
+  initPwaInstall,
+  isPwaStandalone,
+  renderPwaGuideHtml,
+  triggerNativeInstall,
+} from './pwa/installGuide';
+import { createAiDrawerController } from './components/aiDrawer';
+import type { AiExtraContext } from './shared/aiTypes';
 
 /* ==========================================================================
    State & Persistence
@@ -164,6 +173,14 @@ const state: AppState = {
 document.documentElement.dataset.theme = state.theme;
 document.documentElement.lang = state.lang === 'ja' ? 'ja' : 'zh-CN';
 
+function syncMetaThemeColor(): void {
+  const meta = document.getElementById('metaThemeColor');
+  if (meta) {
+    meta.setAttribute('content', state.theme === 'dark' ? '#111827' : '#ffffff');
+  }
+}
+syncMetaThemeColor();
+
 /* ==========================================================================
    Icons & SVG Helpers
    ========================================================================== */
@@ -192,6 +209,10 @@ const ICONS = {
   speaker: `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>`,
   replay: `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>`,
   close: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>`,
+  install: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 17v2a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-2"/></svg>`,
+  spark: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z"/><path d="M19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8L19 16z"/></svg>`,
+  send: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 2L11 13"/><path d="M22 2l-7 20-4-9-9-4 20-7z"/></svg>`,
+  trash: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>`,
 };
 
 /** Isometric staircase badge matching Algo Lab's top-right lesson progress visual */
@@ -393,6 +414,11 @@ function mountShell(): void {
             <span class="search-btn__text" data-i18n="searchPlaceholder">${escapeHtml(t.searchPlaceholder)}</span>
             <kbd class="search-btn__kbd">Ctrl K</kbd>
           </button>
+          <button class="tool-btn pwa-install-btn ${isPwaStandalone() ? 'is-hidden' : ''}" type="button" id="installPwaBtn" aria-label="${escapeHtml(t.pwaInstallBtn)}" title="${escapeHtml(t.pwaInstallBtn)}">
+            ${ICONS.install}
+            <span class="pwa-install-btn__text" data-i18n="pwaInstallBtn">${escapeHtml(t.pwaInstallBtn)}</span>
+            <span class="pwa-install-btn__dot" aria-hidden="true"></span>
+          </button>
           <div class="lang-wrap">
             <button class="tool-btn" type="button" id="langBtn">
               ${ICONS.globe}
@@ -476,7 +502,10 @@ function mountShell(): void {
           <section class="card step-card">
             <div class="step-card__top">
               <span class="step-card__eyebrow" id="stepEyebrow"></span>
-              <span class="chip chip--tag" id="stepTag"></span>
+              <div class="step-card__top-actions">
+                <button class="ai-step-btn" type="button" id="askAiStepBtn">${ICONS.spark}<span data-i18n="aiStepAskBtn">${escapeHtml(t.aiStepAskBtn)}</span></button>
+                <span class="chip chip--tag" id="stepTag"></span>
+              </div>
             </div>
             <div class="step-card__body-wrap" id="stepBodyWrap"></div>
             <div class="step-card__nav">
@@ -526,6 +555,23 @@ function mountShell(): void {
         <div class="finder-footer" data-i18n="finderKbdHint">${escapeHtml(t.finderKbdHint)}</div>
       </div>
     </div>
+
+    <!-- PWA Install Guide Modal / Mobile Bottom Sheet -->
+    <div class="modal-backdrop modal-backdrop--sheet" id="pwaGuideModal" role="dialog" aria-modal="true" aria-labelledby="pwaGuideTitle">
+      <div class="modal-box modal-box--sheet">
+        <div class="modal-head">
+          <h2 class="modal-title" id="pwaGuideTitle">${ICONS.install}<span data-i18n="pwaModalTitle">${escapeHtml(t.pwaModalTitle)}</span></h2>
+          <button class="modal-close" type="button" data-close-modal="pwaGuideModal" aria-label="Close">${ICONS.close}</button>
+        </div>
+        <div class="modal-body" id="pwaGuideBody"></div>
+      </div>
+    </div>
+
+    <button class="ai-fab" type="button" id="aiFabBtn" aria-label="${escapeHtml(t.aiTriggerLabel)}">
+      ${ICONS.spark}
+      <span data-i18n="aiTriggerLabel">${escapeHtml(t.aiTriggerLabel)}</span>
+    </button>
+    <div class="ai-drawer-host" id="aiDrawerHost"></div>
   `;
 }
 
@@ -556,6 +602,7 @@ function renderSidebar(): void {
   }).join('');
 
   syncSidebarState();
+  aiDrawer?.syncContext();
 }
 
 /** Updates active/done/open classes and progress bar without tearing down #chapterTree DOM. */
@@ -742,6 +789,7 @@ function renderLessonContent(): void {
   lastBreakdownValues = new Map(rows.map((r) => [r.key, r.value]));
 
   syncSidebarState();
+  aiDrawer?.syncContext();
 }
 
 function renderGojuonView(): void {
@@ -816,6 +864,7 @@ function renderAll(): void {
     renderLessonHeaderAndVerbs();
     renderLessonContent();
   }
+  aiDrawer?.syncContext();
 }
 
 function applyUiLanguage(): void {
@@ -857,6 +906,15 @@ function applyUiLanguage(): void {
     const finderInput = document.getElementById('finderInput') as HTMLInputElement;
     document.getElementById('finderList')!.innerHTML = renderFinderResults(finderInput.value, state.lang);
   }
+  if (document.getElementById('pwaGuideModal')?.classList.contains('is-open')) {
+    document.getElementById('pwaGuideBody')!.innerHTML = renderPwaGuideHtml(state.lang);
+  }
+  const installBtn = document.getElementById('installPwaBtn');
+  if (installBtn) {
+    installBtn.setAttribute('aria-label', t.pwaInstallBtn);
+    installBtn.setAttribute('title', t.pwaInstallBtn);
+  }
+  aiDrawer?.syncContext();
 }
 
 /* ==========================================================================
@@ -1081,7 +1139,25 @@ function bindEvents(): void {
     state.theme = state.theme === 'light' ? 'dark' : 'light';
     document.documentElement.dataset.theme = state.theme;
     localStorage.setItem(STORAGE_THEME, state.theme);
+    syncMetaThemeColor();
     (e.currentTarget as HTMLElement).innerHTML = state.theme === 'dark' ? ICONS.sun : ICONS.moon;
+  });
+
+  // PWA Install Button & Guide Sheet
+  const syncInstallBtn = () => {
+    const btn = document.getElementById('installPwaBtn');
+    if (!btn) return;
+    btn.classList.toggle('is-hidden', isPwaStandalone());
+    btn.classList.toggle('is-ready', canNativeInstall());
+  };
+  initPwaInstall({
+    onStateChange: syncInstallBtn,
+    onInstalled: () => showToast(UI_STRINGS[state.lang].pwaInstalledToast),
+  });
+  syncInstallBtn();
+  document.getElementById('installPwaBtn')?.addEventListener('click', () => {
+    document.getElementById('pwaGuideBody')!.innerHTML = renderPwaGuideHtml(state.lang);
+    openModal('pwaGuideModal');
   });
 
   // Language popover
@@ -1228,6 +1304,17 @@ function bindEvents(): void {
       closeModal(closeBtn.dataset.closeModal!);
       return;
     }
+    if (target.closest('#pwaNativeInstallBtn')) {
+      void triggerNativeInstall().then((outcome) => {
+        if (outcome === 'accepted') {
+          closeModal('pwaGuideModal');
+          document.getElementById('installPwaBtn')?.classList.add('is-hidden');
+        } else {
+          document.getElementById('pwaGuideBody')!.innerHTML = renderPwaGuideHtml(state.lang);
+        }
+      });
+      return;
+    }
     if (target.classList.contains('modal-backdrop')) {
       closeAllModals();
       return;
@@ -1259,6 +1346,22 @@ function bindEvents(): void {
     if (practiceOpt && state.practice.answered === null) {
       const choice = practiceOpt.dataset.practiceOpt!;
       recordPracticeAnswer(choice, choice === state.practice.question.answerText);
+      return;
+    }
+    if (target.closest('#askAiPracticeBtn')) {
+      const q = state.practice.question;
+      const prompt =
+        state.lang === 'ja'
+          ? `「${q.verb.kanji}（${q.verb.reading}）」の「${q.targetLabel}」が「${q.answerText}」になる理由をわかりやすく教えてください。`
+          : `请帮我讲解一下「${q.verb.kanji}（${q.verb.reading}）」变成「${q.targetLabel}」为什么是「${q.answerText}」。`;
+      aiDrawer.open({
+        prompt,
+        extraContext: {
+          questionPrompt: `${q.verb.kanji} → ${q.targetLabel}`,
+          userAnswer: state.practice.answered ?? undefined,
+          correctAnswer: q.answerText,
+        },
+      });
       return;
     }
     if (target.closest('#nextQuestionBtn')) {
@@ -1309,6 +1412,10 @@ function bindEvents(): void {
       return;
     }
     if (e.key === 'Escape') {
+      if (aiDrawer.isOpen()) {
+        aiDrawer.close();
+        return;
+      }
       if (state.sidebarOpen) {
         state.sidebarOpen = false;
         syncSidebarState();
@@ -1316,7 +1423,7 @@ function bindEvents(): void {
       closeAllModals();
       return;
     }
-    if (document.querySelector('.modal-backdrop.is-open')) return;
+    if (aiDrawer.isOpen() || document.querySelector('.modal-backdrop.is-open')) return;
     if (state.activePage === 'learn') {
       if (e.key === 'ArrowLeft') {
         e.preventDefault();
@@ -1339,9 +1446,50 @@ function bindEvents(): void {
 }
 
 /* ==========================================================================
-   Bootstrap
+   AI Tutor Drawer & Bootstrap
    ========================================================================== */
+function buildDynamicExtraContext(): AiExtraContext | undefined {
+  if (state.activePage === 'gojuon') {
+    const row = GOJUON_ROWS_DATA.find((r) => r.id === state.gojuon.selectedRowId);
+    const cell = row?.cells[state.gojuon.selectedCol];
+    if (row && cell) {
+      return {
+        kanaCoord: `${row.label} × 第${state.gojuon.selectedCol + 1}段 (${cell.hira}/${cell.kata})`,
+      };
+    }
+  }
+  if (state.activePage === 'practice') {
+    const q = state.practice.question;
+    return {
+      questionPrompt: `${q.verb.kanji} → ${q.targetLabel}`,
+      userAnswer: state.practice.answered ?? undefined,
+      correctAnswer: state.practice.answered !== null ? q.answerText : undefined,
+    };
+  }
+  return undefined;
+}
+
+const aiDrawer = createAiDrawerController(
+  () => ({
+    page: state.activePage,
+    lessonSlug: state.lessonSlug,
+    stepIndex: state.stepIndex,
+    verbId: state.verbId,
+    lang: state.lang,
+    extraContext: buildDynamicExtraContext(),
+  }),
+  {
+    spark: ICONS.spark,
+    close: ICONS.close,
+    send: ICONS.send,
+    trash: ICONS.trash,
+  }
+);
+
 mountShell();
+aiDrawer.mount(document.getElementById('aiDrawerHost')!);
+document.getElementById('askAiStepBtn')?.addEventListener('click', () => aiDrawer.open());
+document.getElementById('aiFabBtn')?.addEventListener('click', () => aiDrawer.open());
 renderSidebar();
 bindEvents();
 syncHash();

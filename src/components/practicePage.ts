@@ -68,6 +68,7 @@ export function renderPracticePageHtml(pState: PracticeViewState, speakIcon: str
           </div>
           <div class="practice-feedback__actions">
             <button class="speak-btn" type="button" data-speak-text="${escapeHtml(question.answerReading)}">${speakIcon}<span>${escapeHtml(t.practiceSpeakAnswer)}</span></button>
+            <button class="cheat-jump" type="button" id="askAiPracticeBtn">${escapeHtml(t.aiPracticeExplainBtn)}</button>
             <button class="cheat-jump" type="button" data-jump-slug="${question.lessonSlug}">${escapeHtml(t.practiceReviewBtn)}</button>
             <button class="btn btn--primary" style="flex:0 0 auto;height:34px;" type="button" id="nextQuestionBtn">${escapeHtml(t.practiceNext)}</button>
           </div>

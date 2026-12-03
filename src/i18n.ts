@@ -94,6 +94,49 @@ export interface UiStrings {
   gojuonHintBody: (rowLabel: string) => string;
   gojuonHiraTag: (k: string) => string;
   gojuonKataTag: (k: string) => string;
+  pwaInstallBtn: string;
+  pwaModalTitle: string;
+  pwaBenefitDesc: string;
+  pwaAlreadyInstalledTitle: string;
+  pwaAlreadyInstalledDesc: string;
+  pwaInstalledToast: string;
+  pwaNativeReadyDesc: string;
+  pwaInstallNowBtn: string;
+  pwaPlatformIos: string;
+  pwaPlatformAndroid: string;
+  pwaPlatformDesktop: string;
+  pwaInAppWarn: string;
+  pwaInAppStep1: string;
+  pwaInAppStep2: string;
+  pwaInAppStep3: string;
+  pwaIosStep1Prefix: string;
+  pwaIosStep1Suffix: string;
+  pwaShareLabel: string;
+  pwaIosStep2Prefix: string;
+  pwaAddHomeLabel: string;
+  pwaIosStep3: string;
+  pwaAndroidStep1Prefix: string;
+  pwaAndroidStep2: string;
+  pwaAndroidStep3: string;
+  pwaDesktopStep1: string;
+  pwaDesktopStep2: string;
+  aiTriggerLabel: string;
+  aiStepAskBtn: string;
+  aiPracticeExplainBtn: string;
+  aiDrawerTitle: string;
+  aiClearChat: string;
+  aiStopBtn: string;
+  aiSendBtn: string;
+  aiInputPlaceholder: string;
+  aiWelcomeHint: string;
+  aiNotConfiguredTitle: string;
+  aiNotConfiguredDesc: string;
+  aiAccessCodeLabel: string;
+  aiAccessCodePlaceholder: string;
+  aiAccessCodeSave: string;
+  aiAccessCodeInvalid: string;
+  aiErrorGeneric: string;
+  aiContextBadge: (chapterNum: string, lessonTitle: string, verbKanji: string) => string;
 }
 
 export const UI_STRINGS: Record<Lang, UiStrings> = {
@@ -192,6 +235,49 @@ export const UI_STRINGS: Record<Lang, UiStrings> = {
       `当前行（${rowLabel}）一般不作为五段动词词尾；可切换上方「五段活用行」或点击 か・さ・た・な・ば・ま・ら・わ・が 行查看动词移位示例。`,
     gojuonHiraTag: (k) => `平 ${k}`,
     gojuonKataTag: (k) => `片 ${k}`,
+    pwaInstallBtn: '安装应用',
+    pwaModalTitle: '添加到桌面（PWA）',
+    pwaBenefitDesc: '全屏沉浸学习、桌面图标直达，静态课程支持离线访问。',
+    pwaAlreadyInstalledTitle: '已安装为桌面应用',
+    pwaAlreadyInstalledDesc: '你当前正在独立应用窗口中运行 Katsuyo Lab。',
+    pwaInstalledToast: 'Katsuyo Lab 已成功添加到桌面！',
+    pwaNativeReadyDesc: '当前浏览器支持一键安装，点击下方按钮即可将 Katsuyo Lab 添加到桌面或应用启动器。',
+    pwaInstallNowBtn: '立即添加到桌面',
+    pwaPlatformIos: 'iOS / iPadOS Safari 安装指引',
+    pwaPlatformAndroid: 'Android 浏览器安装指引',
+    pwaPlatformDesktop: '桌面浏览器安装指引',
+    pwaInAppWarn: '检测到你正在内置浏览器中访问，微信/QQ 等内置窗口无法直接添加到桌面。',
+    pwaInAppStep1: '点击右上角「⋯」更多菜单',
+    pwaInAppStep2: '选择「在 Safari 中打开」或「在默认浏览器中打开」',
+    pwaInAppStep3: '在新打开的浏览器中再次点击顶部安装图标即可',
+    pwaIosStep1Prefix: '点击 Safari 工具栏中的',
+    pwaIosStep1Suffix: '图标（iPhone 在底部，iPad 在顶部）',
+    pwaShareLabel: '分享',
+    pwaIosStep2Prefix: '向上滑动菜单并选择',
+    pwaAddHomeLabel: '添加到主屏幕',
+    pwaIosStep3: '点击右上角「添加」，即可从主屏幕全屏打开',
+    pwaAndroidStep1Prefix: '点击浏览器右上角菜单图标',
+    pwaAndroidStep2: '选择「安装应用」或「添加到主屏幕」',
+    pwaAndroidStep3: '确认安装后，桌面将自动生成应用图标',
+    pwaDesktopStep1: '点击浏览器地址栏右侧的「安装」图标（或右上角菜单 → 安装 Katsuyo Lab）',
+    pwaDesktopStep2: '在弹窗中点击「安装」，即可作为独立窗口使用',
+    aiTriggerLabel: 'AI 助教',
+    aiStepAskBtn: '不懂？问 AI',
+    aiPracticeExplainBtn: 'AI 解析此题',
+    aiDrawerTitle: 'Katsuyo AI 助教',
+    aiClearChat: '清空',
+    aiStopBtn: '停止',
+    aiSendBtn: '发送',
+    aiInputPlaceholder: '输入你对当前变形、音便或例句的疑问...',
+    aiWelcomeHint: '已自动注入当前章节规则与示例动词，直接点下方问题或输入你的疑惑即可。',
+    aiNotConfiguredTitle: '服务端尚未接入 AI 模型',
+    aiNotConfiguredDesc: '请在部署环境变量中配置 AI_PROVIDER_BASE_URL 与 AI_PROVIDER_API_KEY（兼容 CPA / OpenAI 接口），密钥仅保留在服务端。',
+    aiAccessCodeLabel: '访问口令',
+    aiAccessCodePlaceholder: '请输入站长设置的 AI 访问口令',
+    aiAccessCodeSave: '确认',
+    aiAccessCodeInvalid: '访问口令无效，请重新输入。',
+    aiErrorGeneric: 'AI 服务暂时不可用，请稍后重试。',
+    aiContextBadge: (chapterNum, lessonTitle, verbKanji) => `第${chapterNum}章 · ${lessonTitle} · ${verbKanji}`,
   },
   ja: {
     brandSub: 'Lab',
@@ -288,5 +374,48 @@ export const UI_STRINGS: Record<Lang, UiStrings> = {
       `この行（${rowLabel}）は通常の五段動詞の語尾にはなりません。「五段活用の行」に切り替えて か・さ・た・な・ば・ま・ら・わ・が 行を確認できます。`,
     gojuonHiraTag: (k) => `平 ${k}`,
     gojuonKataTag: (k) => `片 ${k}`,
+    pwaInstallBtn: 'アプリ追加',
+    pwaModalTitle: 'ホーム画面に追加（PWA）',
+    pwaBenefitDesc: '全画面で集中学習でき、ホーム画面から素早く起動・オフライン参照できます。',
+    pwaAlreadyInstalledTitle: 'インストール済みです',
+    pwaAlreadyInstalledDesc: '現在スタンドアロンアプリとして起動しています。',
+    pwaInstalledToast: 'Katsuyo Lab をホーム画面に追加しました！',
+    pwaNativeReadyDesc: 'お使いのブラウザはワンタップインストールに対応しています。下のボタンから追加できます。',
+    pwaInstallNowBtn: '今すぐインストール',
+    pwaPlatformIos: 'iOS / iPadOS Safari での追加手順',
+    pwaPlatformAndroid: 'Android ブラウザでの追加手順',
+    pwaPlatformDesktop: 'PC ブラウザでの追加手順',
+    pwaInAppWarn: 'アプリ内ブラウザではホーム画面へ直接追加できない場合があります。',
+    pwaInAppStep1: '右上の「⋯」メニューをタップ',
+    pwaInAppStep2: '「Safari で開く」または「ブラウザで開く」を選択',
+    pwaInAppStep3: '開き直した画面から再度インストールボタンを押してください',
+    pwaIosStep1Prefix: 'Safari のツールバーにある',
+    pwaIosStep1Suffix: 'ボタンをタップ（iPhoneは下部・iPadは上部）',
+    pwaShareLabel: '共有',
+    pwaIosStep2Prefix: 'メニューを下にスクロールして',
+    pwaAddHomeLabel: 'ホーム画面に追加',
+    pwaIosStep3: '右上の「追加」をタップするとアイコンが作成されます',
+    pwaAndroidStep1Prefix: 'ブラウザ右上のメニューアイコンをタップ',
+    pwaAndroidStep2: '「アプリをインストール」または「ホーム画面に追加」を選択',
+    pwaAndroidStep3: '確認ダイアログで追加するとホーム画面にアイコンが表示されます',
+    pwaDesktopStep1: 'アドレスバー右端の「インストール」アイコン（または右上メニュー）をクリック',
+    pwaDesktopStep2: '「インストール」を押すと独立ウィンドウで起動できます',
+    aiTriggerLabel: 'AI講師',
+    aiStepAskBtn: 'AIに質問',
+    aiPracticeExplainBtn: 'AIで解説',
+    aiDrawerTitle: 'Katsuyo AI チューター',
+    aiClearChat: 'クリア',
+    aiStopBtn: '停止',
+    aiSendBtn: '送信',
+    aiInputPlaceholder: 'この活用ルールや音便についての質問を入力...',
+    aiWelcomeHint: '現在のレッスン内容・例文コンテキストを自動反映済みです。下の質問例または自由入力で質問できます。',
+    aiNotConfiguredTitle: 'AI サービスが未設定です',
+    aiNotConfiguredDesc: 'サーバー側の環境変数 AI_PROVIDER_BASE_URL と AI_PROVIDER_API_KEY（CPA / OpenAI 互換）を設定してください。API キーはクライアントに露出しません。',
+    aiAccessCodeLabel: 'アクセスコード',
+    aiAccessCodePlaceholder: 'アクセスコードを入力してください',
+    aiAccessCodeSave: '確定',
+    aiAccessCodeInvalid: 'アクセスコードが正しくありません。',
+    aiErrorGeneric: 'AI サービスに接続できませんでした。しばらくしてからお試しください。',
+    aiContextBadge: (chapterNum, lessonTitle, verbKanji) => `第${chapterNum}章 · ${lessonTitle} · ${verbKanji}`,
   },
 };
