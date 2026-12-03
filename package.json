@@ -6,10 +6,12 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc && vite build",
+    "build:server": "rolldown server/standalone.ts --file dist-server/standalone.mjs --format esm --platform node",
+    "build:selfhost": "bun run build && bun run build:server",
     "preview": "vite preview",
     "test": "bun test",
     "typecheck:server": "tsc -p tsconfig.server.json --noEmit",
-    "start:standalone": "bun run server/standalone.ts"
+    "start:standalone": "node dist-server/standalone.mjs"
   },
   "devDependencies": {
     "typescript": "~7.0.2",
